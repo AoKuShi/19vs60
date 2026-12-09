@@ -1,0 +1,198 @@
+import { BOARD_W, BOARD_H, RECT, getGlyph } from '../core/constants.js';
+import { splitScoreDigits, isRotatedView } from '../core/state.js';
+import { buildAtlasCanvas } from './atlasData.js';
+
+export class CanvasRenderer {
+  constructor(displayCanvas) {
+    this.displayCanvas = displayCanvas;
+    this.displayCtx = displayCanvas.getContext('2d');
+    this.atlas = buildAtlasCanvas();
+
+    this.buffer = document.createElement('canvas');
+    this.buffer.width = BOARD_W;
+    this.buffer.height = BOARD_H;
+    this.bctx = this.buffer.getContext('2d');
+    this.bctx.imageSmoothingEnabled = false;
+  }
+
+  _blit(rect, dx, dy) {
+    if (!rect || rect[2] === 0 || rect[3] === 0) return;
+    this.bctx.drawImage(
+      this.atlas,
+      rect[0], rect[1], rect[2], rect[3],
+      dx, dy, rect[2], rect[3]
+    );
+  }
+
+  resizeToContainer(scalePreset = 0) {
+    const parent = this.displayCanvas.parentElement;
+    if (!parent) return;
+
+    const dpr = Math.min(window.devicePixelRatio || 1, 3);
+    const rect = parent.getBoundingClientRect();
+    const availW = Math.max(102, rect.width);
+    const availH = Math.max(151, rect.height);
+
+    let cssW, cssH;
+    if (scalePreset > 0) {
+      const mult = scalePreset + 1;
+      const maxMult = Math.min(availW / BOARD_W, availH / BOARD_H);
+      const eff = Math.min(mult, maxMult);
+      cssW = Math.floor(BOARD_W * eff);
+      cssH = Math.floor(BOARD_H * eff);
+    } else {
+      const ratio = Math.min(availW / BOARD_W, availH / BOARD_H);
+      cssW = Math.floor(BOARD_W * ratio);
+      cssH = Math.floor(BOARD_H * ratio);
+    }
+
+    this.displayCanvas.style.width = `${cssW}px`;
+    this.displayCanvas.style.height = `${cssH}px`;
+
+    const pixelScale = Math.max(1, Math.round((cssW * dpr) / BOARD_W));
+    const targetW = BOARD_W * pixelScale;
+    const targetH = BOARD_H * pixelScale;
+    if (this.displayCanvas.width !== targetW || this.displayCanvas.height !== targetH) {
+      this.displayCanvas.width = targetW;
+      this.displayCanvas.height = targetH;
+    }
+  }
+
+  render(state) {
+    const s = state.slots;
+    const d = state.dice;
+    const ctx = this.bctx;
+
+    ctx.fillStyle = '#000000';
+    ctx.fillRect(0, 0, BOARD_W, BOARD_H);
+
+    this._blit(RECT.BG, 0, 0);
+    this._blit(s.S1R1, 29, state.Q + 11);
+
+    this._blit(s.S3R3, 54, 107);
+    this._blit(s.S4R3, 77, 107);
+    this._blit(s.S1R3, 54, 128);
+    this._blit(s.S2R3, 77, 128);
+
+    this._blit(s.S4R2, 54, 27);
+    this._blit(s.S3R2, 54, 47);
+    this._blit(s.S2R2, 54, 67);
+    this._blit(s.S1R2, 54, 87);
+
+    this._blit(s.S2R4, 27, 107);
+    this._blit(s.S1R4, 27, 128);
+
+    this._blit(s.S3R7, 5, 5);
+    this._blit(s.S2R7, 26, 106);
+    this._blit(s.S1R7, 26, 127);
+
+    this._blit(s.S1R5, 78, 5);
+    this._blit(s.S2R5, 53, 5);
+
+    this._blit(s.S5R2, 54, 87 - 20 * state.twinsBlueIdx);
+
+    this._blit(s.S0N1, 6, 134);
+    this._blit(s.S0N2, 6, 113);
+
+    if (state.showScores) {
+      const d60 = splitScoreDigits(state.score60);
+      this._blit(getGlyph('B', d60.d1000), 32, 140);
+      this._blit(getGlyph('B', d60.d100), 36, 140);
+      this._blit(getGlyph('B', d60.d10), 40, 140);
+      this._blit(getGlyph('B', d60.d1), 44, 140);
+    }
+    this._blit(getGlyph('B', state.delta60.d3), 32, 129);
+    this._blit(getGlyph('B', state.delta60.d0), 36, 129);
+    this._blit(getGlyph('B', state.delta60.d2), 40, 129);
+    this._blit(getGlyph('B', state.delta60.d1), 44, 129);
+
+    this._blit(getGlyph(state.targetColor, state.targetDigit), 65, 131);
+    this._blit(s.S2N0, 65, 131);
+
+    if (state.showScores) {
+      const d19 = splitScoreDigits(state.score19);
+      this._blit(getGlyph('B', d19.d1000), 32, 119);
+      this._blit(getGlyph('B', d19.d100), 36, 119);
+      this._blit(getGlyph('B', d19.d10), 40, 119);
+      this._blit(getGlyph('B', d19.d1), 44, 119);
+    }
+    this._blit(getGlyph('B', state.delta19.d3), 32, 108);
+    this._blit(getGlyph('B', state.delta19.d0), 36, 108);
+    this._blit(getGlyph('B', state.delta19.d2), 40, 108);
+    this._blit(getGlyph('B', state.delta19.d1), 44, 108);
+
+    this._blit(getGlyph('W', d.d4.diff), 93, 98);
+    this._blit(getGlyph(d.d4.color, d.d4.glyph), 74, 93);
+
+    this._blit(getGlyph('W', d.d8.diff), 93, 78);
+    this._blit(getGlyph(d.d8.color, d.d8.glyph), 74, 73);
+
+    this._blit(getGlyph('W', d.d12.diff2), 89, 58);
+    this._blit(getGlyph('W', d.d12.diff1), 93, 58);
+    this._blit(getGlyph(d.d12.color, d.d12.g2), 72, 53);
+    this._blit(getGlyph(d.d12.color, d.d12.g1), 76, 53);
+    this._blit(getGlyph(d.d12.color, d.d12.g0), 74, 53);
+
+    this._blit(getGlyph('W', d.d20.diff2), 89, 28);
+    this._blit(getGlyph('W', d.d20.diff1), 93, 28);
+    this._blit(getGlyph(d.d20.color, d.d20.g2), 72, 33);
+    this._blit(getGlyph(d.d20.color, d.d20.g1), 76, 33);
+    this._blit(getGlyph(d.d20.color, d.d20.g0), 74, 33);
+
+    const bn = state.bonusDigits;
+    this._blit(getGlyph('W', bn.n2), 90, 16);
+    this._blit(getGlyph('W', bn.n1), 94, 16);
+    this._blit(getGlyph('W', bn.n3), 86, 16);
+    this._blit(getGlyph('W', bn.n4), 82, 16);
+
+    const inf = state.infDigits;
+    this._blit(getGlyph('W', inf.o2), 65, 139);
+    this._blit(getGlyph('W', inf.o1), 69, 139);
+    this._blit(getGlyph('W', inf.o3), 61, 139);
+    this._blit(getGlyph('W', inf.o4), 57, 139);
+
+    const bp = state.bonusDelta;
+    this._blit(getGlyph('W', bp.p0), 86, 6);
+    this._blit(getGlyph('W', bp.p2), 90, 6);
+    this._blit(getGlyph('W', bp.p1), 94, 6);
+
+    if (!state.hideMainDice) {
+      this._blit(getGlyph('W', d.d6.glyph), 86, 10);
+      this._blit(getGlyph('W', d.d99.g1), 57, 10);
+      this._blit(getGlyph('W', d.d99.g2), 65, 10);
+    }
+
+    this._blit(s.S1R6, 5, 91);
+    this._blit(s.S2R6, 42, 91);
+    this._blit(s.S3R6, 61, 110);
+    this._blit(s.S4R6, 84, 110);
+    this._blit(s.S5R6, 61, 90);
+    this._blit(s.S6R6, 61, 70);
+    this._blit(s.S7R6, 61, 50);
+    this._blit(s.S8R6, 61, 30);
+    this._blit(s.S9R6, 24, 121);
+
+    if (state.showQ) {
+      const qTens = Math.floor(state.Q / 10);
+      const qOnes = state.Q % 10;
+      this._blit(getGlyph('W', qTens), 65, 16);
+      this._blit(getGlyph('W', qOnes), 69, 16);
+    }
+
+    this._blit(s.B1, 3, 3);
+    this._blit(s.S4R7, 8, 67);
+
+    const dctx = this.displayCtx;
+    const dw = this.displayCanvas.width;
+    const dh = this.displayCanvas.height;
+    dctx.save();
+    dctx.imageSmoothingEnabled = false;
+    dctx.clearRect(0, 0, dw, dh);
+    if (isRotatedView(state)) {
+      dctx.translate(dw, dh);
+      dctx.rotate(Math.PI);
+    }
+    dctx.drawImage(this.buffer, 0, 0, BOARD_W, BOARD_H, 0, 0, dw, dh);
+    dctx.restore();
+  }
+}
