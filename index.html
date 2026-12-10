@@ -17,12 +17,18 @@
         <span class="brand-60">60</span>
       </div>
       <nav class="toolbar" aria-label="게임 컨트롤">
+        <button type="button" id="btn-rules" class="tool-btn">📖 게임룰</button>
         <button type="button" id="btn-betting" class="tool-btn" hidden>🎲 배팅 OFF</button>
         <button type="button" id="btn-speed" class="tool-btn" hidden>⚡ 속도 3</button>
         <button type="button" id="btn-sound" class="tool-btn">🔊 소리</button>
         <button type="button" id="btn-terminal" class="tool-btn">📟 터미널</button>
         <button type="button" id="btn-save" class="tool-btn">💾 저장/설정</button>
         <button type="button" id="btn-fullscreen" class="tool-btn">⛶ 전체화면</button>
+        <select id="lang-select" class="tool-select" aria-label="언어 선택">
+          <option value="ko">한국어</option>
+          <option value="ja">日本語</option>
+          <option value="en">English</option>
+        </select>
       </nav>
     </header>
 
@@ -62,12 +68,29 @@
 
       <div id="save-msg" class="modal-msg" aria-live="polite"></div>
 
-      <div class="shortcut-box">
+      <div id="shortcut-box" class="shortcut-box">
         <strong>키보드 단축키</strong><br />
         <code>1</code>: 4면(또는 활성 주사위) &nbsp; <code>2/3/4/5/6</code>: 8/12/20/6/99면<br />
         <code>Q</code>: - / 좌측 버튼 &nbsp; <code>W</code>: + / 진행 &nbsp; <code>E</code>: 되돌리기<br />
         <code>A</code>: 좌하단 &nbsp; <code>S</code>: 메뉴(룰북) &nbsp; <code>O</code>: 소리<br />
         <code>7/8/9/0</code>: 배율·전체화면 &nbsp; <code>I/P</code>: 배팅모드·AI속도(해금 후)
+      </div>
+    </div>
+  </div>
+
+  <!-- Rulebook Quiz / Interactive Rulebook Modal -->
+  <div id="rulebook-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="rulebook-modal-title">
+    <div class="modal-card rulebook-card">
+      <div class="modal-header">
+        <h2 id="rulebook-modal-title">룰북 퀴즈</h2>
+        <button type="button" id="btn-close-rulebook" class="icon-close" aria-label="닫기">✕</button>
+      </div>
+      <div id="rulebook-legend" class="rb-legend"></div>
+      <div class="rb-layout">
+        <div class="rb-canvas-wrap">
+          <canvas id="rulebook-canvas" width="384" height="408" aria-label="19vs60 룰북"></canvas>
+        </div>
+        <div id="rulebook-panel-body" class="rb-panel-body"></div>
       </div>
     </div>
   </div>

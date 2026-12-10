@@ -161,6 +161,7 @@ export function createMatchState(cfg) {
     bettingActive: false,
     lastDiceType: 0,
     gameEnded: false,
+    justUnlockedBetting: false,
 
     roundSnapshot: null,
     undoSnapshot: null,

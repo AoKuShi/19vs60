@@ -1,14 +1,17 @@
 export class TerminalPanel {
-  constructor({ panelEl, logEl, controlsEl, closeBtnEl, saveManager, bettingManager, onVisibilityChange }) {
+  constructor({ panelEl, logEl, controlsEl, closeBtnEl, saveManager, bettingManager, i18n, onVisibilityChange }) {
     this.panelEl = panelEl;
     this.logEl = logEl;
     this.controlsEl = controlsEl;
+    this.closeBtnEl = closeBtnEl;
     this.saveManager = saveManager;
     this.betting = bettingManager;
+    this.i18n = i18n;
     this.onVisibilityChange = onVisibilityChange;
 
     this._pendingResolver = null;
     this._isOpen = false;
+    this._lastView = { kind: 'welcome', payload: null };
 
     closeBtnEl?.addEventListener('click', () => {
       if (!this._pendingResolver) {
@@ -17,6 +20,10 @@ export class TerminalPanel {
     });
 
     this.renderWelcome();
+  }
+
+  _t(key, vars = null) {
+    return this.i18n.t(key, vars);
   }
 
   isOpen() {
@@ -40,6 +47,19 @@ export class TerminalPanel {
       this._pendingResolver = null;
       this.controlsEl.innerHTML = '';
       res(false);
+    }
+  }
+
+  refreshLanguage() {
+    this.closeBtnEl?.setAttribute('aria-label', this._t('terminal.close'));
+    if (this._pendingResolver) return;
+    if (this._lastView.kind === 'welcome') {
+      this.renderWelcome();
+    } else if (this._lastView.kind === 'event') {
+      const { type, payload } = this._lastView;
+      if (type === 'betting_unlocked' || type === 'betting_intro' || type === 'key_header') {
+        this.showEventMessage(type, payload, { preserveOpen: true });
+      }
     }
   }
 
@@ -75,55 +95,64 @@ export class TerminalPanel {
   }
 
   renderWelcome() {
+    this._lastView = { kind: 'welcome', payload: null };
     const d = this.saveManager.data;
     const lines = [];
     if (d.progressStage >= 5 && d.bettingMilestone >= 5) {
-      lines.push({ text: '...주사위는 언제나 평등합니다. ..진짜로.', cls: 'term-accent' });
+      lines.push({ text: this._t('terminal.welcomeEqualTrue'), cls: 'term-accent' });
     } else {
-      lines.push({ text: '...주사위는 언제나 평등합니다.', cls: 'term-accent' });
+      lines.push({ text: this._t('terminal.welcomeEqual'), cls: 'term-accent' });
     }
     lines.push('');
 
     if (d.progressStage >= 5) {
       lines.push('----------------------------------------');
-      lines.push({ text: 'i - AI 배팅모드 On/Off (메인화면)', cls: 'term-green' });
-      lines.push({ text: 'p - AI 속도 조절 1/2/3', cls: 'term-green' });
+      lines.push({ text: this._t('terminal.keyBetting'), cls: 'term-green' });
+      lines.push({ text: this._t('terminal.keySpeed'), cls: 'term-green' });
       lines.push('----------------------------------------');
     } else {
-      lines.push('메뉴(≡)에서 픽토그램 룰북을 확인하세요.');
+      lines.push(this._t('terminal.hintMenuRulebook'));
     }
 
     if (d.bettingMilestone >= 5 && d.twinsKey) {
       lines.push('');
-      lines.push({ text: `열쇠 : [${d.twinsKey}] - AI모드 메인화면에서 사용`, cls: 'term-gold' });
+      lines.push({ text: this._t('terminal.twinsKeyLine', { key: d.twinsKey }), cls: 'term-gold' });
     }
 
     lines.push('');
-    lines.push({ text: 'KEY: 1(4/활성주사위) 2(8) 3(12) 4(20) 5(6) 6(99)', cls: 'term-dim' });
-    lines.push({ text: '     q(-) w(+) a(설정) s(메뉴) e(되돌리기) o(소리)', cls: 'term-dim' });
+    lines.push({ text: this._t('terminal.keyGuide1'), cls: 'term-dim' });
+    lines.push({ text: this._t('terminal.keyGuide2'), cls: 'term-dim' });
 
     this._setLines(lines);
     this.controlsEl.innerHTML = '';
   }
 
-  showEventMessage(type, payload = {}) {
+  showEventMessage(type, payload = {}, { preserveOpen = false } = {}) {
     if (type === 'key_header') {
       this.renderWelcome();
       return;
     }
 
+    this._lastView = { kind: 'event', type, payload };
+
     if (type === 'betting_unlocked') {
-      this.setOpen(true);
+      if (!preserveOpen) this.setOpen(true);
       this._setLines([
         { text: '========================================', cls: 'term-green' },
-        { text: "축하합니다! 'AI배팅모드'가 해금되었습니다.", cls: 'term-green' },
+        { text: this._t('terminal.unlockTitle'), cls: 'term-green' },
+        { text: this._t('terminal.unlockSub'), cls: 'term-accent' },
         '',
-        '<Added key>',
-        'i - AI 배팅모드 On/Off (메인화면에서만 사용 가능)',
-        'p - AI 속도 조절 1/2/3',
+        { text: this._t('terminal.unlockDescHeader'), cls: 'term-gold' },
+        this._t('terminal.unlockDesc1'),
+        this._t('terminal.unlockDesc2'),
+        this._t('terminal.unlockDesc3'),
+        this._t('terminal.unlockDesc4'),
         '',
-        '상단 툴바 또는 키보드로 사용할 수 있습니다.',
-        '메뉴 버튼(≡) → 돌아가기(↻)로 메인화면으로 이동하세요.',
+        { text: this._t('terminal.unlockKeysHeader'), cls: 'term-green' },
+        this._t('terminal.unlockKeyI'),
+        this._t('terminal.unlockKeyP'),
+        '',
+        { text: this._t('terminal.unlockFooter'), cls: 'term-dim' },
         { text: '========================================', cls: 'term-green' },
       ]);
       this.controlsEl.innerHTML = '';
@@ -131,48 +160,45 @@ export class TerminalPanel {
     }
 
     if (type === 'twins_thanks') {
-      this.setOpen(true);
+      if (!preserveOpen) this.setOpen(true);
       const quote = payload.isFriend
-        ? '|R| "우린 친구야. 그렇지?" |B|'
-        : '|R| "놀아줘서 고마워." |B|';
+        ? this._t('terminal.twinsQuoteFriend')
+        : this._t('terminal.twinsQuoteThanks');
       this._appendLines(['', { text: quote, cls: 'term-accent' }]);
       return;
     }
 
     if (type === 'betting_intro') {
-      this.setOpen(true);
+      if (!preserveOpen) this.setOpen(true);
       const lines = [
-        { text: '<AI 배팅모드 규칙>', cls: 'term-green' },
-        '1. 승리 예측 성공 시, 배팅 점수에 비례해 추가 점수를 얻습니다.',
-        '   실패 시 배팅 점수에 비례해 차감됩니다.',
-        '2. 일찍 배팅할수록 추가 점수가 커집니다. (최대 2배)',
-        "3. '↓*2' 라운드는 얻는 추가 점수가 두 배가 됩니다.",
+        { text: this._t('terminal.betIntroTitle'), cls: 'term-green' },
+        this._t('terminal.betIntro1'),
+        this._t('terminal.betIntro2'),
+        this._t('terminal.betIntro3'),
+        this._t('terminal.betIntro4'),
       ];
       if (payload.milestone < 5) {
-        lines.push({ text: '- 시작점수(100점)에서 10배 달성마다 보상이 주어집니다.', cls: 'term-gold' });
+        lines.push({ text: this._t('terminal.betIntroMilestone'), cls: 'term-gold' });
       }
       lines.push('----------------------------------------');
       const scoreLabel =
         payload.score === 100
-          ? '점수 : 100 (시작점수)'
-          : `점수 : ${payload.score.toLocaleString()}`;
+          ? this._t('terminal.betScoreStart')
+          : this._t('terminal.betScoreVal', { score: payload.score.toLocaleString() });
       lines.push({ text: scoreLabel, cls: 'term-accent' });
-      lines.push(`최고 기록 : ${payload.highScore.toLocaleString()} 점`);
-      lines.push(`총 '${payload.totalGames}' 회 게임을 진행했습니다.`);
+      lines.push(this._t('terminal.betHighScore', { score: payload.highScore.toLocaleString() }));
+      lines.push(this._t('terminal.betTotalGames', { count: payload.totalGames }));
       lines.push('');
-      lines.push({ text: '초록 화살표(→)를 눌러 배팅을 시작하세요.', cls: 'term-dim' });
+      lines.push({ text: this._t('terminal.betStartHint'), cls: 'term-dim' });
       this._setLines(lines);
       this.controlsEl.innerHTML = '';
     }
   }
 
-  /**
-   * Non-blocking interactive bet prompt (replaces Python console input()).
-   * Resolves true once bet/pass is submitted, or false if cancelled.
-   */
   requestBet({ isInitial, targetC, roundNum, roundLogs }) {
     this.cancelPending();
     this.setOpen(true);
+    this._lastView = { kind: 'betting', payload: null };
 
     const score = isInitial ? this.betting.getScore() : this.betting.getRawScore();
     const lines = [];
@@ -182,12 +208,11 @@ export class TerminalPanel {
       }
       lines.push('');
     }
-    lines.push({ text: `보유 점수 : ${score.toLocaleString()}`, cls: 'term-accent' });
-    lines.push(`게임 유형 : 유한 ${targetC}00점 | Round ${roundNum}`);
+    lines.push({ text: this._t('terminal.betOwned', { score: score.toLocaleString() }), cls: 'term-accent' });
+    lines.push(this._t('terminal.betGameInfo', { target: targetC, round: roundNum }));
 
-    // If score === 0 mid-match, auto-pass cleanly like original
     if (score <= 0) {
-      lines.push({ text: '보유 점수가 0이므로 이번 라운드는 자동 패스합니다...', cls: 'term-dim' });
+      lines.push({ text: this._t('terminal.betZeroAutoPass'), cls: 'term-dim' });
       this._setLines(lines);
       this.betting.placeBet('P', 0);
       this.controlsEl.innerHTML = '';
@@ -199,10 +224,9 @@ export class TerminalPanel {
             resolve(true);
           }
         }, 650);
-        // Allow manual skip button too
         const btn = document.createElement('button');
         btn.className = 'bet-btn bet-pass';
-        btn.textContent = '다음 라운드 진행 ▶';
+        btn.textContent = this._t('terminal.betNextRoundBtn');
         btn.onclick = () => {
           clearTimeout(t);
           if (this._pendingResolver === resolve) {
@@ -224,13 +248,13 @@ export class TerminalPanel {
       this.controlsEl.innerHTML = `
         <div class="bet-box">
           <div class="bet-pick-row">
-            <button type="button" class="bet-btn bet-red active" data-pick="R">RED (R)</button>
-            <button type="button" class="bet-btn bet-blue" data-pick="B">BLUE (B)</button>
-            <button type="button" class="bet-btn bet-pass" data-pick="P">넘기기 (P)</button>
+            <button type="button" class="bet-btn bet-red active" data-pick="R">${this._t('terminal.betRedBtn')}</button>
+            <button type="button" class="bet-btn bet-blue" data-pick="B">${this._t('terminal.betBlueBtn')}</button>
+            <button type="button" class="bet-btn bet-pass" data-pick="P">${this._t('terminal.betPassBtn')}</button>
           </div>
           <div class="bet-amount-row">
-            <input type="number" class="bet-input" min="1" max="${score}" value="${Math.min(score, Math.max(1, Math.floor(score / 2)))}" inputmode="numeric" placeholder="배팅 점수" />
-            <button type="button" class="bet-submit">배팅 확정</button>
+            <input type="number" class="bet-input" min="1" max="${score}" value="${Math.min(score, Math.max(1, Math.floor(score / 2)))}" inputmode="numeric" placeholder="${this._t('terminal.betInputPlaceholder')}" />
+            <button type="button" class="bet-submit">${this._t('terminal.betSubmitDefault')}</button>
           </div>
           <div class="bet-quick-row">
             <button type="button" class="bet-chip" data-pct="0.1">10%</button>
@@ -244,7 +268,6 @@ export class TerminalPanel {
 
       const pickBtns = this.controlsEl.querySelectorAll('[data-pick]');
       const amtInput = this.controlsEl.querySelector('.bet-input');
-      const amtRow = this.controlsEl.querySelector('.bet-amount-row');
       const quickRow = this.controlsEl.querySelector('.bet-quick-row');
       const submitBtn = this.controlsEl.querySelector('.bet-submit');
       const errEl = this.controlsEl.querySelector('.bet-error');
@@ -255,7 +278,9 @@ export class TerminalPanel {
         const isPass = pick === 'P';
         amtInput.disabled = isPass;
         quickRow.style.opacity = isPass ? '0.35' : '1';
-        submitBtn.textContent = isPass ? '패스하고 진행' : `${pick === 'R' ? 'RED' : 'BLUE'} 배팅 확정`;
+        submitBtn.textContent = isPass
+          ? this._t('terminal.betSubmitPass')
+          : this._t('terminal.betSubmitSide', { side: pick === 'R' ? 'RED' : 'BLUE' });
         errEl.textContent = '';
       };
 
@@ -268,13 +293,21 @@ export class TerminalPanel {
         const nextLines = [...lines];
         if (res.pick !== 'P') {
           nextLines.push({
-            text: `Round${roundNum} : ${res.pick}-${res.amount.toLocaleString()} (잔여 ${this.betting.getRawScore().toLocaleString()})`,
+            text: this._t('terminal.betRoundPicked', {
+              round: roundNum,
+              pick: res.pick,
+              amount: res.amount.toLocaleString(),
+              remain: this.betting.getRawScore().toLocaleString(),
+            }),
             cls: res.pick === 'R' ? 'term-red' : 'term-blue',
           });
         } else {
-          nextLines.push({ text: `Round${roundNum} : PASS`, cls: 'term-dim' });
+          nextLines.push({
+            text: this._t('terminal.betRoundPass', { round: roundNum }),
+            cls: 'term-dim',
+          });
         }
-        nextLines.push({ text: '게임 진행 중...', cls: 'term-green' });
+        nextLines.push({ text: this._t('terminal.betInProgress'), cls: 'term-green' });
         this._setLines(nextLines);
         this.controlsEl.innerHTML = '';
 
@@ -320,46 +353,48 @@ export class TerminalPanel {
     });
   }
 
-  /**
-   * Displays match settlement and asks whether to play again (Y/N).
-   */
   showBettingResult(settlement) {
     this.cancelPending();
     this.setOpen(true);
+    this._lastView = { kind: 'result', payload: null };
 
     const lines = [];
     for (const l of settlement.roundLogs) {
       lines.push({ text: l, cls: 'term-log' });
     }
     lines.push('');
-    lines.push({ text: '<성공>', cls: 'term-green' });
+    lines.push({ text: this._t('terminal.betResultSuccess'), cls: 'term-green' });
     if (settlement.successLines.length === 0) {
-      lines.push({ text: '(없음)', cls: 'term-dim' });
+      lines.push({ text: this._t('terminal.betResultNone'), cls: 'term-dim' });
     } else {
       for (const l of settlement.successLines) lines.push({ text: l, cls: 'term-green' });
     }
 
     lines.push('');
-    lines.push({ text: '<실패>', cls: 'term-red' });
+    lines.push({ text: this._t('terminal.betResultFail'), cls: 'term-red' });
     if (settlement.failLines.length === 0) {
-      lines.push({ text: '(없음)', cls: 'term-dim' });
+      lines.push({ text: this._t('terminal.betResultNone'), cls: 'term-dim' });
     } else {
       for (const l of settlement.failLines) lines.push({ text: l, cls: 'term-red' });
     }
 
     lines.push('');
     lines.push('----------------------------------------');
-    lines.push(`합계 : +${settlement.totalGain.toLocaleString()}`);
+    lines.push(this._t('terminal.betResultTotal', { gain: settlement.totalGain.toLocaleString() }));
     lines.push({
-      text: `점수 : ${settlement.beforeScore.toLocaleString()} + ${settlement.totalGain.toLocaleString()} = ${settlement.afterScore.toLocaleString()}`,
+      text: this._t('terminal.betResultScore', {
+        before: settlement.beforeScore.toLocaleString(),
+        gain: settlement.totalGain.toLocaleString(),
+        after: settlement.afterScore.toLocaleString(),
+      }),
       cls: 'term-accent',
     });
 
     if (settlement.wasResetTo100) {
-      lines.push({ text: '점수가 100 미만이어서 100점으로 초기화되었습니다.', cls: 'term-dim' });
+      lines.push({ text: this._t('terminal.betResultReset100'), cls: 'term-dim' });
     }
     if (settlement.newHighScore) {
-      lines.push({ text: '최고 기록이 갱신되었습니다!', cls: 'term-gold' });
+      lines.push({ text: this._t('terminal.betResultNewHigh'), cls: 'term-gold' });
     }
     for (const msg of settlement.milestoneMessages) {
       lines.push({ text: msg, cls: 'term-gold' });
@@ -371,10 +406,10 @@ export class TerminalPanel {
       this._pendingResolver = resolve;
       this.controlsEl.innerHTML = `
         <div class="bet-box">
-          <div class="bet-question">게임을 다시 진행하시겠습니까?</div>
+          <div class="bet-question">${this._t('terminal.betPlayAgainQ')}</div>
           <div class="bet-pick-row">
-            <button type="button" class="bet-btn bet-green" data-ans="Y">다시 진행 (Y)</button>
-            <button type="button" class="bet-btn bet-pass" data-ans="N">대기 화면 (N)</button>
+            <button type="button" class="bet-btn bet-green" data-ans="Y">${this._t('terminal.betPlayAgainY')}</button>
+            <button type="button" class="bet-btn bet-pass" data-ans="N">${this._t('terminal.betPlayAgainN')}</button>
           </div>
         </div>
       `;

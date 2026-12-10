@@ -112,8 +112,39 @@ body {
   color: var(--dim);
 }
 
+.tool-btn.is-locked,
+.tool-btn:disabled {
+  opacity: 0.62;
+  cursor: not-allowed;
+  border-style: dashed;
+}
+.tool-btn:disabled:hover {
+  background: var(--surface-2);
+  border-color: var(--border);
+}
+
 .tool-btn[hidden] {
   display: none;
+}
+
+.tool-select {
+  appearance: none;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 5px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.tool-select:hover {
+  background: #272e3d;
+  border-color: #465068;
+}
+.tool-select:focus {
+  outline: 1px solid var(--blue);
 }
 
 /* ---- Main Workspace ---- */
@@ -469,13 +500,252 @@ body {
 }
 .shortcut-box strong { color: var(--text); }
 
+/* ---- Rulebook Quiz & Interactive Viewer Modal ---- */
+.rulebook-card {
+  max-width: 780px;
+  width: 100%;
+  max-height: 92dvh;
+  overflow: hidden;
+}
+
+.rb-legend {
+  background: #0d1017;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 7px 10px;
+  font-size: 12px;
+  color: var(--gold);
+  text-align: center;
+  line-height: 1.4;
+}
+
+.rb-layout {
+  display: grid;
+  grid-template-columns: minmax(240px, 340px) minmax(0, 1fr);
+  gap: 14px;
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+}
+
+.rb-canvas-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #080a0f;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px;
+  min-height: 0;
+}
+
+#rulebook-canvas {
+  display: block;
+  width: 100%;
+  max-width: 324px;
+  height: auto;
+  aspect-ratio: 96 / 102;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.rb-panel-body {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.rb-quiz-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  height: 100%;
+}
+
+.rb-progress-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--green);
+}
+
+.rb-progress-bar {
+  width: 100%;
+  height: 7px;
+  background: #0d1017;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.rb-progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #32d760, #ffd452);
+  transition: width 0.22s ease;
+}
+
+.rb-instruction {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--dim);
+  line-height: 1.5;
+}
+
+.rb-question-card {
+  background: #0d1017;
+  border: 1px solid #3c4864;
+  border-left: 3px solid var(--gold);
+  border-radius: 8px;
+  padding: 14px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.rb-question-num {
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--gold);
+  letter-spacing: 0.06em;
+}
+
+.rb-question-text {
+  font-size: 14.5px;
+  font-weight: 700;
+  color: #ffffff;
+  line-height: 1.55;
+  word-break: keep-all;
+}
+
+.rb-feedback {
+  min-height: 20px;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.rb-feedback.ok { color: var(--green); }
+.rb-feedback.err { color: #ff6b6b; }
+
+.rb-quiz-footer {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 8px;
+}
+
+.rb-giveup-hint {
+  font-size: 11px;
+  color: var(--dim);
+  text-align: center;
+  line-height: 1.4;
+}
+
+.rb-completed-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+}
+
+.rb-cleared-banner {
+  background: rgba(64, 255, 100, 0.12);
+  border: 1px solid var(--green);
+  color: var(--green);
+  border-radius: 7px;
+  padding: 8px 10px;
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.45;
+}
+
+.rb-rule-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.rb-rule-item {
+  appearance: none;
+  width: 100%;
+  text-align: left;
+  background: #0d1017;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 8px 10px;
+  color: var(--text);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  transition: border-color 0.14s, background 0.14s;
+}
+.rb-rule-item:hover {
+  border-color: #5c7099;
+  background: #141926;
+}
+.rb-rule-item.is-selected {
+  border-color: var(--gold);
+  background: rgba(255, 212, 82, 0.12);
+}
+
+.rb-rule-head {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  font-weight: 700;
+}
+.rb-rule-num { color: var(--dim); }
+.rb-rule-tag { color: var(--gold); }
+
+.rb-rule-desc {
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text);
+  word-break: keep-all;
+}
+
+.rb-extra-box {
+  background: #0d1017;
+  border: 1px dashed var(--border);
+  border-radius: 7px;
+  padding: 9px 11px;
+  font-size: 12px;
+  color: var(--dim);
+  line-height: 1.5;
+}
+.rb-extra-title {
+  font-weight: 700;
+  color: var(--text);
+  margin-bottom: 5px;
+}
+.rb-extra-box ul {
+  margin: 0;
+  padding-left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
 /* ---- Mobile Responsive (Bottom Sheet Terminal) ---- */
 @media (max-width: 780px) {
   .topbar {
     padding: 5px 8px;
   }
 
-  .tool-btn {
+  .tool-btn,
+  .tool-select {
     font-size: 11.5px;
     padding: 5px 7px;
   }
@@ -496,5 +766,21 @@ body {
     border-bottom: none;
     z-index: 60;
     box-shadow: 0 -10px 36px rgba(0, 0, 0, 0.85);
+  }
+
+  .rulebook-card {
+    max-height: 94dvh;
+    padding: 12px;
+    gap: 8px;
+  }
+
+  .rb-layout {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  #rulebook-canvas {
+    max-width: min(260px, 68vw);
   }
 }

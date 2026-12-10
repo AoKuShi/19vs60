@@ -13,6 +13,9 @@ export function createDefaultSave() {
     totalBettingGames: 0, // DAT11
     creditsShownOnce: false, // DAT12
     soundMuted: false,
+    language: null,       // null = auto-detect from browser, or 'ko' | 'ja' | 'en'
+    rulebookCleared: false,
+    rulebookIntroShown: false,
   };
 }
 
@@ -37,6 +40,9 @@ export function sanitizeSaveData(raw) {
     }
   }
 
+  const language = ['ko', 'ja', 'en'].includes(raw.language) ? raw.language : null;
+  const rulebookCleared = Boolean(raw.rulebookCleared);
+
   return {
     schemaVersion: 1,
     progressStage: clampInt(raw.progressStage, 0, 5, def.progressStage),
@@ -49,6 +55,9 @@ export function sanitizeSaveData(raw) {
     totalBettingGames: clampInt(raw.totalBettingGames, 0, 999999999, def.totalBettingGames),
     creditsShownOnce: Boolean(raw.creditsShownOnce),
     soundMuted: Boolean(raw.soundMuted),
+    language,
+    rulebookCleared,
+    rulebookIntroShown: Boolean(raw.rulebookIntroShown || rulebookCleared),
   };
 }
 
@@ -103,16 +112,16 @@ export class SaveManager {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
-  async importFromFile(file) {
+  async importFromFile(file, messages = {}) {
     const text = await file.text();
     let parsed;
     try {
       parsed = JSON.parse(text);
     } catch {
-      throw new Error('올바른 JSON 세이브 파일이 아닙니다.');
+      throw new Error(messages.invalidJson || '올바른 JSON 세이브 파일이 아닙니다.');
     }
     if (!parsed || typeof parsed !== 'object' || !('progressStage' in parsed || 'bettingScore' in parsed)) {
-      throw new Error('19vs60 세이브 데이터 형식이 아닙니다.');
+      throw new Error(messages.invalidSchema || '19vs60 세이브 데이터 형식이 아닙니다.');
     }
     this.data = sanitizeSaveData(parsed);
     this.save();

@@ -47,9 +47,18 @@ export class GameEngine {
   init(cfg) {
     this.cfg = cfg;
     this.state = createMatchState(cfg);
-    this.sound.setMuted(cfg.soundMuted);
+    this.syncSoundState();
     this.render();
     this.hooks.onStatusChange?.();
+  }
+
+  isHighSpeedMode() {
+    return Boolean(this.cfg && this.cfg.ts <= 40);
+  }
+
+  syncSoundState() {
+    if (!this.cfg) return;
+    this.sound.setMuted(this.cfg.soundMuted || this.isHighSpeedMode());
   }
 
   render() {
@@ -481,6 +490,8 @@ export class GameEngine {
           save.progressStage = 5;
           this.saveManager.save();
           this.cfg.pendingCreditsReveal = false;
+          this.hooks.onTerminalMessage?.('betting_unlocked');
+        } else if (s.justUnlockedBetting) {
           this.hooks.onTerminalMessage?.('betting_unlocked');
         } else {
           this.hooks.onTerminalMessage?.('twins_thanks', {
@@ -962,8 +973,7 @@ export class GameEngine {
       });
 
       this.cfg.ts = Math.max(0, 40 - save.aiSpeedBonus);
-      this.cfg.soundMuted = true;
-      this.sound.setMuted(true);
+      this.syncSoundState();
 
       s.dice.d20.diff1 = 1;
       s.dice.d20.diff2 = 13;
@@ -1702,6 +1712,20 @@ export class GameEngine {
         this._advanceProgressionIfEligible();
       }
 
+      const beatTwins =
+        !s.isPvP &&
+        s.aiColor === 'R' &&
+        !redWon &&
+        s.twinsMode;
+
+      if (beatTwins && this.saveManager.data.progressStage === 4) {
+        this.saveManager.data.progressStage = 5;
+        this.saveManager.save();
+        this.cfg.pendingCreditsReveal = false;
+        s.justUnlockedBetting = true;
+        this.hooks.onTerminalMessage?.('betting_unlocked');
+      }
+
       s.enabled = {
         C0: false, C1: false, C2: false, C3: true, C4: true,
         C5: false, C6: false, C7: false, C8: false, C9: false,
@@ -1867,10 +1891,24 @@ export class GameEngine {
   async toggleSound() {
     const s = this.state;
     if (s.inputLocked) return;
-    const muted = this.sound.toggleMute();
+
+    // High-speed mode locks audio muted without altering saved user sound preference
+    if (this.isHighSpeedMode()) {
+      this.syncSoundState();
+      this.hooks.onStatusChange?.();
+      s.dice.d20.diff2 = 13;
+      this.render();
+      await this.delay(400, null);
+      s.dice.d20.diff2 = 10;
+      this.render();
+      return;
+    }
+
+    const muted = !this.cfg.soundMuted;
     this.cfg.soundMuted = muted;
     this.saveManager.data.soundMuted = muted;
     this.saveManager.save();
+    this.syncSoundState();
     this.hooks.onStatusChange?.();
 
     s.dice.d20.diff2 = muted ? 13 : 11;
@@ -1888,16 +1926,16 @@ export class GameEngine {
     if (this.cfg.ts === 160) {
       this.cfg.ts = Math.max(0, 40 - save.aiSpeedBonus);
       s.dice.d20.diff1 = 1;
-      this.cfg.soundMuted = true;
-      this.sound.setMuted(true);
       s.dice.d20.diff2 = 13;
     } else if (this.cfg.ts <= 40) {
       this.cfg.ts = 80;
       s.dice.d20.diff1 = 2;
+      s.dice.d20.diff2 = this.cfg.soundMuted ? 13 : 11;
     } else {
       this.cfg.ts = 160;
       s.dice.d20.diff1 = 3;
     }
+    this.syncSoundState();
     this.hooks.onStatusChange?.();
     this.render();
     await this.delay(400, null);
@@ -1926,6 +1964,7 @@ export class GameEngine {
     this.betting.resetMatch();
     this.cfg.twinsWinScreen = false;
     this.state = createMatchState(this.cfg);
+    this.syncSoundState();
     this.render();
     this.hooks.onStatusChange?.();
   }
