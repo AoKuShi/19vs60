@@ -2,7 +2,7 @@ import { RECT } from '../core/constants.js';
 
 const RULEBOOK_W = RECT.S1B1[2]; // 96
 const RULEBOOK_H = RECT.S1B1[3]; // 102
-const CANVAS_SCALE = 4;
+const CANVAS_SCALE = 6;
 
 // Pixel-exact box definitions in logical 96x102 rulebook coordinates (S1B1).
 // Semantically shared regions (e.g. d20, >3, green undo box) intentionally overlap where appropriate.
@@ -119,8 +119,11 @@ export class RulebookModal {
     this._feedbackKey = null; // 'wrong' | 'solved' | 'correct' | 'cleared'
     this._justCleared = false;
 
+    this.cardEl = modalEl.querySelector('.rulebook-card');
     this.titleEl = modalEl.querySelector('#rulebook-modal-title');
     this.legendEl = modalEl.querySelector('#rulebook-legend');
+    this.layoutEl = modalEl.querySelector('.rb-layout');
+    this.canvasWrap = modalEl.querySelector('.rb-canvas-wrap');
     this.canvas = modalEl.querySelector('#rulebook-canvas');
     this.ctx = this.canvas.getContext('2d');
     this.bodyEl = modalEl.querySelector('#rulebook-panel-body');
@@ -128,6 +131,8 @@ export class RulebookModal {
 
     this.canvas.width = RULEBOOK_W * CANVAS_SCALE;
     this.canvas.height = RULEBOOK_H * CANVAS_SCALE;
+    this._lastCssW = 0;
+    this._lastCssH = 0;
 
     this._bindEvents();
   }
@@ -185,6 +190,52 @@ export class RulebookModal {
     this.canvas.addEventListener('pointercancel', () => {
       this._downPt = null;
     });
+
+    const scheduleFit = () => {
+      if (!this._open) return;
+      requestAnimationFrame(() => this._fitCanvas());
+    };
+    window.addEventListener('resize', scheduleFit);
+    window.addEventListener('orientationchange', () => setTimeout(scheduleFit, 120));
+
+    if (typeof ResizeObserver !== 'undefined' && this.layoutEl) {
+      this._resizeObserver = new ResizeObserver(scheduleFit);
+      this._resizeObserver.observe(this.layoutEl);
+    }
+  }
+
+  _fitCanvas() {
+    if (!this._open || !this.canvasWrap || !this.layoutEl) return;
+
+    const wrapStyle = getComputedStyle(this.canvasWrap);
+    const padX = (parseFloat(wrapStyle.paddingLeft) || 0) + (parseFloat(wrapStyle.paddingRight) || 0);
+    const padY = (parseFloat(wrapStyle.paddingTop) || 0) + (parseFloat(wrapStyle.paddingBottom) || 0);
+
+    const wrapW = this.canvasWrap.clientWidth;
+    const layoutH = this.layoutEl.clientHeight;
+    if (wrapW <= 0 || layoutH <= 0) return;
+
+    const availW = Math.max(96, wrapW - padX);
+    const isStacked = window.matchMedia('(max-width: 780px)').matches
+      && !window.matchMedia('(max-height: 540px) and (min-width: 560px)').matches;
+    let availH;
+    if (isStacked) {
+      const ratioCap = this.isCleared() ? 0.44 : 0.48;
+      availH = Math.max(140, Math.min(360, Math.floor(layoutH * ratioCap) - padY));
+    } else {
+      availH = Math.max(102, this.canvasWrap.clientHeight - padY);
+    }
+
+    const scale = Math.min(availW / RULEBOOK_W, availH / RULEBOOK_H);
+    const cssW = Math.max(96, Math.floor(RULEBOOK_W * scale));
+    const cssH = Math.max(102, Math.floor(RULEBOOK_H * scale));
+
+    if (cssW !== this._lastCssW || cssH !== this._lastCssH) {
+      this._lastCssW = cssW;
+      this._lastCssH = cssH;
+      this.canvas.style.width = `${cssW}px`;
+      this.canvas.style.height = `${cssH}px`;
+    }
   }
 
   isOpen() {
@@ -221,6 +272,8 @@ export class RulebookModal {
     }
     this.render();
     this.modalEl.classList.add('open');
+    this._fitCanvas();
+    requestAnimationFrame(() => this._fitCanvas());
   }
 
   close({ giveUpIfIncomplete = false } = {}) {
@@ -388,9 +441,9 @@ export class RulebookModal {
         if (this._solvedIds.has(zone.id)) continue;
         if (zone.id === this._hoverZoneId || zone.id === this._flashZoneId) continue;
         this._drawZone(ctx, zone, {
-          lineWidth: 1,
-          dash: [4, 3],
-          stroke: 'rgba(255, 255, 255, 0.22)',
+          lineWidth: 1.5,
+          dash: [6, 4],
+          stroke: 'rgba(255, 255, 255, 0.24)',
         });
       }
     }
@@ -401,7 +454,7 @@ export class RulebookModal {
       if (selected) {
         this._drawZone(ctx, selected, {
           fill: 'rgba(255, 212, 82, 0.24)',
-          lineWidth: 2.5,
+          lineWidth: 3.5,
           stroke: '#ffd452',
         });
       }
@@ -410,7 +463,7 @@ export class RulebookModal {
         if (hovered) {
           this._drawZone(ctx, hovered, {
             fill: 'rgba(92, 184, 255, 0.16)',
-            lineWidth: 1.5,
+            lineWidth: 2.5,
             stroke: '#7cd1ff',
           });
         }
@@ -421,7 +474,7 @@ export class RulebookModal {
         if (hovered) {
           this._drawZone(ctx, hovered, {
             fill: 'rgba(92, 184, 255, 0.24)',
-            lineWidth: 2,
+            lineWidth: 3,
             stroke: '#7cd1ff',
           });
         }
@@ -433,13 +486,13 @@ export class RulebookModal {
           if (this._flashKind === 'wrong') {
             this._drawZone(ctx, flashed, {
               fill: 'rgba(255, 64, 64, 0.36)',
-              lineWidth: 2.5,
+              lineWidth: 3.5,
               stroke: '#ff4040',
             });
           } else if (this._flashKind === 'ok') {
             this._drawZone(ctx, flashed, {
               fill: 'rgba(64, 255, 100, 0.32)',
-              lineWidth: 2.5,
+              lineWidth: 3.5,
               stroke: '#40ff64',
             });
           }
@@ -452,6 +505,9 @@ export class RulebookModal {
     const t = (k, v) => this.i18n.t(k, v);
     const cleared = this.isCleared();
 
+    this.cardEl?.classList.toggle('is-completed', cleared);
+    this.cardEl?.classList.toggle('is-quiz', !cleared);
+
     this.closeBtn.setAttribute('aria-label', t('modal.close'));
     this.titleEl.textContent = cleared ? t('rulebook.completedTitle') : t('rulebook.quizTitle');
     this.legendEl.textContent = t('rulebook.legend');
@@ -462,6 +518,13 @@ export class RulebookModal {
       this._renderQuizBody();
     } else {
       this._renderCompletedBody();
+      if (this._justCleared) {
+        this.bodyEl.scrollTop = 0;
+      }
+    }
+
+    if (this._open) {
+      requestAnimationFrame(() => this._fitCanvas());
     }
   }
 
