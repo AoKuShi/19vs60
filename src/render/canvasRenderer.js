@@ -11,25 +11,36 @@ const TEAM_LETTER_3X5 = Object.freeze({
 
 // Unified team palette harmonizing atlas RED (#ff4040) with high-contrast UI BLUE (#4064ff)
 const TURN_POINTER_COLORS = Object.freeze({
-  R: { fill: '#ff4040', letter: '#ffffff', tick: '#ff4040', pin: '#ffffff' },
-  B: { fill: '#4064ff', letter: '#ffffff', tick: '#4064ff', pin: '#ffffff' },
+  R: { fill: '#ff4040', letter: '#ffffff', tick: '#ff4040' },
+  B: { fill: '#4064ff', letter: '#ffffff', tick: '#4064ff' },
 });
+
+// Exact atlas undo-border green (ATLAS_PALETTE[4] = [64, 255, 64, 255], used by R7A1)
+const METER_CURRENT_Q_COLOR = '#40ff40';
 
 function getActiveTurnContext(state) {
   if (!state || !state.slots) return null;
   if (state.slots.S0N2 === RECT.GR) {
     const team = state.slots.S2R4 === RECT.R4A1 ? 'R' : 'B';
-    return { side: '19', team, goalY: GOAL_19 + 13 };
+    return { side: '19', team };
   }
   if (state.slots.S0N1 === RECT.GR) {
     const team = state.slots.S1R4 === RECT.R4A1 ? 'R' : 'B';
-    return { side: '60', team, goalY: GOAL_60 + 13 };
+    return { side: '60', team };
   }
   return null;
 }
 
 function computeWinReadyInfo(state) {
-  if (!state || !state.inPlay || state.gameEnded || !state.canOperate || !(state.Qn0 > 0)) {
+  if (
+    !state ||
+    !state.inPlay ||
+    state.gameEnded ||
+    state.menuOpen ||
+    state.slots?.B1 !== RECT.EMP ||
+    !state.canOperate ||
+    !(state.Qn0 > 0)
+  ) {
     return null;
   }
   let turnIs19 = null;
@@ -109,25 +120,38 @@ export class CanvasRenderer {
     ctx.fillRect(dx + 2, dy + 2, 1, 1);
   }
 
+  _drawGoalTicks(state) {
+    const s = state?.slots;
+    if (!s) return;
+    const ctx = this.bctx;
+    const team19 = s.S2R4 === RECT.R4A1 ? 'R' : (s.S2R4 === RECT.R4A2 ? 'B' : null);
+    const team60 = s.S1R4 === RECT.R4A1 ? 'R' : (s.S1R4 === RECT.R4A2 ? 'B' : null);
+    // Keep both winning goal ticks (19 at y=32, 60 at y=73) permanently fixed to their owning team's color
+    if (team19) {
+      ctx.fillStyle = TURN_POINTER_COLORS[team19].tick;
+      ctx.fillRect(25, GOAL_19 + 13, 3, 1);
+    }
+    if (team60) {
+      ctx.fillStyle = TURN_POINTER_COLORS[team60].tick;
+      ctx.fillRect(25, GOAL_60 + 13, 3, 1);
+    }
+  }
+
   _drawMeterTurnPointer(q, turnCtx) {
     const ctx = this.bctx;
+    const y0 = q + 13; // Exact horizontal centerline aligned with ruler tick (x=26, y=Q+13)
+
+    // 1) High-visibility 3px horizontal green bar (matching R7A1 undo border #40ff40) at exact Q position (x=25..27, y0)
+    ctx.fillStyle = METER_CURRENT_Q_COLOR;
+    ctx.fillRect(25, y0, 3, 1);
+
     const theme = TURN_POINTER_COLORS[turnCtx?.team];
     if (!theme) {
       this._blit(RECT.GL, 29, q + 11);
       return;
     }
 
-    const y0 = q + 13; // Exact horizontal centerline aligned with ruler tick (x=26, y=Q+13)
-
-    // 1) Active player's goal tick highlight on ruler (x=25..27, y=32 for 19 / y=73 for 60)
-    ctx.fillStyle = theme.tick;
-    ctx.fillRect(25, turnCtx.goalY, 3, 1);
-
-    // 2) Crisp 1px ruler anchor pin at exact Q position (x=26, y0)
-    ctx.fillStyle = theme.pin;
-    ctx.fillRect(26, y0, 1, 1);
-
-    // 3) Unified 8x7 pixel-art pointed team tag (x=29..36, y=y0-3..y0+3)
+    // 2) Unified 8x7 pixel-art pointed team tag (x=29..36, y=y0-3..y0+3)
     //    Left 3x5 tip (x=29..31) preserves exact RECT.GL alignment;
     //    Right tag body (x=32..36) embeds exact 3x5 white 'R'/'B' matching R4A1/R4A2 panels.
     ctx.fillStyle = theme.fill;
@@ -293,7 +317,8 @@ export class CanvasRenderer {
     const turnCtx = getActiveTurnContext(state);
 
     this._blit(RECT.BG, 0, 0);
-    if (s.S1R1 === RECT.GL && turnCtx) {
+    this._drawGoalTicks(state);
+    if (s.S1R1 === RECT.GL) {
       this._drawMeterTurnPointer(state.Q, turnCtx);
     } else {
       this._blit(s.S1R1, 29, state.Q + 11);

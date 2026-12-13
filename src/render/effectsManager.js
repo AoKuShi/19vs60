@@ -842,13 +842,9 @@ export class EffectsManager {
         }
       }
 
-      // c) Pixel-exact Goal tick highlight on (x=25..27, goalY) + crisp right-side target chevron at x=33..37
-      ctx.fillStyle = primary;
+      // c) Crisp hollow crosshair target centered vertically on exact goalY, cleanly right of the 8x7 turn pointer (x=29..36).
+      //    Keep the 19/60 goal tick at (x=25..27, goalY) permanently in its owning team's fixed color (no green/gold overwrite).
       ctx.globalAlpha = pulse;
-      ctx.fillRect(25, goalY, 3, 1); // Exact 19/60 tick bar (does NOT cover 19/60 digits on x<=23)
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(26, goalY, 1, 1); // Exact center dot on the ruler
-      // Crisp hollow crosshair target centered vertically on exact goalY, cleanly right of the 8x7 turn pointer (x=29..36)
       ctx.fillStyle = primary;
       ctx.fillRect(41, goalY - 2, 1, 1);
       ctx.fillRect(41, goalY + 2, 1, 1);
