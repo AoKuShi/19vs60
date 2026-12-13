@@ -160,6 +160,8 @@ body {
 
 .tool-btn:focus-visible,
 .tool-select:focus-visible,
+.sound-toggle:focus-visible,
+.sound-slider:focus-visible,
 .icon-close:focus-visible,
 .modal-btn:focus-visible,
 .rb-rule-item:focus-visible,
@@ -174,6 +176,26 @@ body {
   border-color: var(--green);
   color: var(--green);
   background-color: rgba(64, 255, 100, 0.11);
+}
+
+.tool-btn.is-speed-max {
+  border-color: rgba(255, 212, 82, 0.72);
+  color: var(--gold);
+  background-color: rgba(255, 212, 82, 0.1);
+}
+
+.tool-btn.is-tension-focus {
+  border-color: rgba(255, 184, 77, 0.72);
+  box-shadow: 0 0 8px rgba(255, 184, 77, 0.22);
+  transition: background-color 0.22s ease, border-color 0.22s ease, color 0.22s ease, box-shadow 0.22s ease;
+}
+
+.tool-btn.is-tension-clutch {
+  border-color: rgba(255, 108, 92, 0.88);
+  color: #ffdcd0;
+  background-color: rgba(255, 108, 92, 0.14);
+  box-shadow: 0 0 11px rgba(255, 108, 92, 0.3);
+  transition: background-color 0.22s ease, border-color 0.22s ease, color 0.22s ease, box-shadow 0.22s ease;
 }
 
 .tool-btn.is-muted {
@@ -193,6 +215,122 @@ body {
 
 .tool-btn[hidden] {
   display: none;
+}
+
+/* ---- Sound Volume Capsule ---- */
+.sound-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: var(--control-h);
+  padding: 0 9px 0 4px;
+  border: 1px solid var(--border);
+  background-color: var(--surface-2);
+  border-radius: 7px;
+  flex-shrink: 0;
+  transition: background-color 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
+}
+
+.sound-control:hover:not(.is-locked) {
+  background-color: var(--surface-hover);
+  border-color: var(--border-hover);
+}
+
+.sound-control.is-locked {
+  opacity: 0.6;
+  border-style: dashed;
+  cursor: not-allowed;
+}
+
+.sound-toggle {
+  appearance: none;
+  -webkit-appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1;
+  width: 24px;
+  height: 100%;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  border-radius: 5px;
+  flex-shrink: 0;
+}
+
+.sound-control.is-muted .sound-toggle {
+  color: var(--dim);
+}
+
+.sound-toggle:disabled {
+  cursor: not-allowed;
+}
+
+.sound-slider {
+  --vol-pct: 100%;
+  appearance: none;
+  -webkit-appearance: none;
+  width: 68px;
+  height: 4px;
+  margin: 0;
+  border-radius: 999px;
+  background: linear-gradient(
+    to right,
+    var(--blue) 0%,
+    var(--blue) var(--vol-pct),
+    #2c3447 var(--vol-pct),
+    #2c3447 100%
+  );
+  cursor: pointer;
+  touch-action: pan-x;
+}
+
+.sound-control.is-muted .sound-slider {
+  background: linear-gradient(
+    to right,
+    var(--dim) 0%,
+    var(--dim) var(--vol-pct),
+    #2c3447 var(--vol-pct),
+    #2c3447 100%
+  );
+}
+
+.sound-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--text);
+  border: 1.5px solid #0c0d10;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.55);
+  transition: transform 0.1s ease, background-color 0.15s ease;
+}
+
+.sound-slider:not(:disabled)::-webkit-slider-thumb:hover {
+  transform: scale(1.12);
+}
+
+.sound-slider::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--text);
+  border: 1.5px solid #0c0d10;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.55);
+}
+
+.sound-slider::-moz-range-track {
+  height: 4px;
+  border-radius: 999px;
+  background: transparent;
+}
+
+.sound-slider:disabled {
+  cursor: not-allowed;
 }
 
 .tool-select {
@@ -247,6 +385,115 @@ body {
   -webkit-user-select: none;
   box-shadow: 0 10px 36px rgba(0, 0, 0, 0.72), 0 0 0 2px #2a2f3d;
   border-radius: 4px;
+  transition: box-shadow 0.24s ease;
+  will-change: transform;
+}
+
+/* ---- Board Tension Aura & Tiered VFX Frame Flares / Micro-Shakes ---- */
+#game-canvas.is-tension-focus {
+  box-shadow:
+    0 10px 36px rgba(0, 0, 0, 0.72),
+    0 0 0 2px rgba(255, 184, 77, 0.78),
+    0 0 18px rgba(255, 184, 77, 0.24);
+}
+
+#game-canvas.is-tension-clutch {
+  box-shadow:
+    0 10px 36px rgba(0, 0, 0, 0.76),
+    0 0 0 2px rgba(255, 108, 92, 0.92),
+    0 0 24px rgba(255, 88, 72, 0.36);
+  animation: fx-clutch-pulse 1.15s ease-in-out infinite;
+}
+
+#game-canvas.fx-flare-gold {
+  box-shadow:
+    0 10px 36px rgba(0, 0, 0, 0.75),
+    0 0 0 2px rgba(255, 212, 82, 0.96),
+    0 0 28px rgba(255, 212, 82, 0.45);
+}
+
+#game-canvas.fx-flare-red {
+  box-shadow:
+    0 10px 36px rgba(0, 0, 0, 0.75),
+    0 0 0 2px rgba(255, 72, 72, 0.96),
+    0 0 28px rgba(255, 72, 72, 0.42);
+}
+
+#game-canvas.fx-flare-blue {
+  box-shadow:
+    0 10px 36px rgba(0, 0, 0, 0.75),
+    0 0 0 2px rgba(72, 120, 255, 0.96),
+    0 0 28px rgba(72, 120, 255, 0.44);
+}
+
+#game-canvas.fx-flare-crimson {
+  box-shadow:
+    0 10px 36px rgba(0, 0, 0, 0.75),
+    0 0 0 2px rgba(255, 59, 92, 0.96),
+    0 0 26px rgba(255, 148, 72, 0.42);
+}
+
+#game-canvas.fx-shake-1 {
+  animation: fx-board-shake-1 150ms steps(4, end);
+}
+
+#game-canvas.fx-shake-2 {
+  animation: fx-board-shake-2 230ms steps(6, end);
+}
+
+#game-canvas.fx-shake-3 {
+  animation: fx-board-shake-3 320ms steps(8, end);
+}
+
+@keyframes fx-clutch-pulse {
+  0%, 100% {
+    box-shadow:
+      0 10px 36px rgba(0, 0, 0, 0.76),
+      0 0 0 2px rgba(255, 108, 92, 0.85),
+      0 0 18px rgba(255, 88, 72, 0.28);
+  }
+  50% {
+    box-shadow:
+      0 10px 36px rgba(0, 0, 0, 0.76),
+      0 0 0 2px rgba(255, 200, 96, 0.95),
+      0 0 28px rgba(255, 88, 72, 0.46);
+  }
+}
+
+@keyframes fx-board-shake-1 {
+  0% { transform: translate(0, 0); }
+  25% { transform: translate(-1px, 1px); }
+  50% { transform: translate(1px, -1px); }
+  75% { transform: translate(-1px, 0); }
+  100% { transform: translate(0, 0); }
+}
+
+@keyframes fx-board-shake-2 {
+  0% { transform: translate(0, 0); }
+  20% { transform: translate(-2px, 1px); }
+  40% { transform: translate(2px, -2px); }
+  60% { transform: translate(-2px, -1px); }
+  80% { transform: translate(1px, 1px); }
+  100% { transform: translate(0, 0); }
+}
+
+@keyframes fx-board-shake-3 {
+  0% { transform: translate(0, 0); }
+  15% { transform: translate(-3px, 2px); }
+  30% { transform: translate(3px, -2px); }
+  45% { transform: translate(-2px, -2px); }
+  60% { transform: translate(2px, 2px); }
+  78% { transform: translate(-1px, 1px); }
+  100% { transform: translate(0, 0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #game-canvas.is-tension-clutch,
+  #game-canvas.fx-shake-1,
+  #game-canvas.fx-shake-2,
+  #game-canvas.fx-shake-3 {
+    animation: none;
+  }
 }
 
 /* ---- Terminal / Betting Panel ---- */
@@ -985,6 +1232,20 @@ body {
   .tool-select {
     padding: 0 22px 0 8px;
     background-position: right 6px center;
+  }
+
+  .sound-control {
+    padding: 0 7px 0 3px;
+    gap: 4px;
+  }
+
+  .sound-toggle {
+    width: 22px;
+    font-size: 12px;
+  }
+
+  .sound-slider {
+    width: 54px;
   }
 
   .workspace {

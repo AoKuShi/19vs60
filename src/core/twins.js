@@ -1,4 +1,4 @@
-import { RECT, GOAL_19, GOAL_60 } from './constants.js';
+import { RECT, GOAL_19, GOAL_60, AI_LV_PROB } from './constants.js';
 
 export function isAllOnesOnMain(state) {
   const { d4, d8, d12, d20, d6, d99 } = state.dice;
@@ -57,7 +57,7 @@ export function pushTwinsKeyDigit(state, saveData, digit) {
 }
 
 export function getTwinsRiggedRoll(state, diceIdx, isAI) {
-  if (!state.twinsMode || state.isPvP || state.aiLv !== 2) return null;
+  if (!state.twinsMode || state.isPvP || state.aiLv !== AI_LV_PROB) return null;
   if (state.twinsBlueIdx !== diceIdx) return null;
 
   if (!isAI) {

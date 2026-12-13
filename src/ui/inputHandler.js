@@ -77,8 +77,12 @@ export class InputHandler {
 
     window.addEventListener('keydown', (e) => {
       if (this.isModalOpen?.()) return;
-      const tag = document.activeElement?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      const activeEl = document.activeElement;
+      const tag = activeEl?.tagName;
+      if (tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (tag === 'INPUT') {
+        if (activeEl.type !== 'range' || e.key.startsWith('Arrow')) return;
+      }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
 
       const key = e.key.toLowerCase();
@@ -122,7 +126,7 @@ export class InputHandler {
         this.engine.toggleSound();
       } else if (key === 'p') {
         e.preventDefault();
-        this.engine.cycleAiSpeed();
+        this.engine.toggleSpeedMode();
       } else if (key === 'i') {
         e.preventDefault();
         this.engine.toggleBettingMode();

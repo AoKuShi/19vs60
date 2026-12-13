@@ -1,14 +1,17 @@
-import { MIN_Q, MAX_Q, GOAL_19, GOAL_60 } from '../core/constants.js';
+import { MIN_Q, MAX_Q, GOAL_19, GOAL_60, AI_LV_PROB } from '../core/constants.js';
 import { evaluateAiBreak } from './aiBreak.js';
 import { runAiRerollLoop } from './aiReroll.js';
+import { executeProbAiTurn } from './probAi.js';
 
 export async function executeAiTurn(engine, signal) {
+  if (engine.state.aiLv === AI_LV_PROB) {
+    return executeProbAiTurn(engine, signal);
+  }
   const state = engine.state;
-  const cfg = engine.cfg;
 
   state.inputLocked = true;
   engine.render();
-  await engine.delay(Math.floor((cfg.ts * 3) / 2), signal);
+  await engine.delay(Math.floor((engine.getStepTs('turn_start') * 3) / 2), signal);
   if (signal.aborted) return;
 
   const is19 = state.aiOn19Side;
@@ -30,7 +33,7 @@ export async function executeAiTurn(engine, signal) {
     await engine.postActionUpdate(signal);
     engine.render();
     const brk1 = evaluateAiBreak(state);
-    await engine.delay(cfg.ts, signal);
+    await engine.delay(engine.getStepTs('roll'), signal);
     if (signal.aborted) return { abort: true };
     if (engine.isMatchScoreReached()) return { stop: true };
     if (brk1.triggered) {
@@ -241,14 +244,14 @@ export async function executeAiTurn(engine, signal) {
     if (signal.aborted) return;
 
     if (!engine.isMatchScoreReached() && willBeBC) {
-      await engine.delay(cfg.ts, signal);
+      await engine.delay(engine.getStepTs('bc'), signal);
       if (signal.aborted) return;
 
       await engine.actionC8(true, signal);
       engine.setAiSlot(8);
       await engine.postActionUpdate(signal);
       engine.render();
-      await engine.delay(cfg.ts, signal);
+      await engine.delay(engine.getStepTs('roll'), signal);
       if (signal.aborted || engine.isMatchScoreReached()) return;
 
       const m1 = state.dice.d20.o1;
@@ -276,7 +279,7 @@ export async function executeAiTurn(engine, signal) {
   if (state.aiColor === 'B') engine.setAiSlot(2);
   else engine.setAiSlot(1);
 
-  await engine.delay(cfg.ts, signal);
+  await engine.delay(engine.getStepTs('turn_end'), signal);
   if (signal.aborted) return;
 
   state.inputLocked = false;

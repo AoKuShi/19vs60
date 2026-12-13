@@ -13,6 +13,8 @@ export function createDefaultSave() {
     totalBettingGames: 0, // DAT11
     creditsShownOnce: false, // DAT12
     soundMuted: false,
+    soundVolume: 100,     // 0..100
+    speedMode: 'auto',    // 'auto' | 'max' (max requires progressStage >= 5)
     language: null,       // null = auto-detect from browser, or 'ko' | 'ja' | 'en'
     rulebookCleared: false,
     rulebookIntroShown: false,
@@ -40,12 +42,15 @@ export function sanitizeSaveData(raw) {
     }
   }
 
+  const progressStage = clampInt(raw.progressStage, 0, 5, def.progressStage);
   const language = ['ko', 'ja', 'en'].includes(raw.language) ? raw.language : null;
   const rulebookCleared = Boolean(raw.rulebookCleared);
+  const soundVolume = clampInt(raw.soundVolume, 0, 100, def.soundVolume);
+  const speedMode = progressStage >= 5 && raw.speedMode === 'max' ? 'max' : 'auto';
 
   return {
     schemaVersion: 1,
-    progressStage: clampInt(raw.progressStage, 0, 5, def.progressStage),
+    progressStage,
     bettingScore: clampInt(raw.bettingScore, 100, 999999999999, def.bettingScore),
     aiSpeedBonus: clampInt(raw.aiSpeedBonus, 0, 40, def.aiSpeedBonus),
     bettingMilestone: clampInt(raw.bettingMilestone, 0, 5, def.bettingMilestone),
@@ -55,6 +60,8 @@ export function sanitizeSaveData(raw) {
     totalBettingGames: clampInt(raw.totalBettingGames, 0, 999999999, def.totalBettingGames),
     creditsShownOnce: Boolean(raw.creditsShownOnce),
     soundMuted: Boolean(raw.soundMuted),
+    soundVolume,
+    speedMode,
     language,
     rulebookCleared,
     rulebookIntroShown: Boolean(raw.rulebookIntroShown || rulebookCleared),

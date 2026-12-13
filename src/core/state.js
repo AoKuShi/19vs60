@@ -17,8 +17,15 @@ export function splitScoreDigits(total) {
 }
 
 export function createPersistentConfig(saveData) {
+  const soundVolume = typeof saveData?.soundVolume === 'number'
+    ? Math.max(0, Math.min(100, Math.round(saveData.soundVolume)))
+    : 100;
+  const unlockedSpeed = (saveData?.progressStage ?? 0) >= 5;
+  const speedMode = unlockedSpeed && saveData?.speedMode === 'max' ? 'max' : 'auto';
+
   return {
-    ts: 160,
+    ts: 120,
+    speedMode,
     targetC: 3,
     infiniteMode: false,
     isPvP: false,
@@ -30,6 +37,8 @@ export function createPersistentConfig(saveData) {
     aiSideMemory: 0,
     pendingCreditsReveal: false,
     soundMuted: Boolean(saveData?.soundMuted),
+    soundVolume,
+    lastNonZeroVolume: soundVolume > 0 ? soundVolume : 100,
   };
 }
 

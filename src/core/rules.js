@@ -11,10 +11,13 @@ import {
   MAX_BONUS_INFINITE,
   MAX_TURNS,
   UNDO_STACKS_BY_ONES,
+  AI_LV_MAP,
+  AI_LV_PROB,
   aiLvToRank,
   getAiSprite,
 } from './constants.js';
 import { createMatchState, splitScoreDigits } from './state.js';
+import { SpeedController } from './speedController.js';
 import {
   isAllOnesOnMain,
   isFiveDiceOnes,
@@ -22,6 +25,7 @@ import {
   getTwinsRiggedRoll,
 } from './twins.js';
 import { executeAiTurn } from '../ai/aiEngine.js';
+import { decideProbAiX2 } from '../ai/probAi.js';
 
 function randInt(min, maxInclusive) {
   return Math.floor(Math.random() * (maxInclusive - min + 1)) + min;
@@ -42,23 +46,146 @@ export class GameEngine {
     this.abortController = null;
     this.aiLoopRunning = false;
     this._lastYieldTime = performance.now();
+    this.speedController = new SpeedController();
+    this._lastNotifiedTensionLevel = 'calm';
+    this._lastKillShotKey = '';
   }
 
   init(cfg) {
     this.cfg = cfg;
     this.state = createMatchState(cfg);
+    this.speedController.resetMatch();
+    this._lastKillShotKey = '';
+    this.cfg.ts = this.speedController.getEffectiveTs(
+      this.cfg,
+      this.saveManager.data,
+      this.state,
+      'ui',
+      { update: false }
+    );
     this.syncSoundState();
+    this.renderer?.setEffectsSuppressed?.(this.isMaxSpeedMode());
+    this.renderer?.clearEffects?.();
+    this._notifyTensionIfChanged();
     this.render();
     this.hooks.onStatusChange?.();
   }
 
+  isMaxSpeedMode() {
+    const unlocked = (this.saveManager?.data?.progressStage ?? 0) >= 5;
+    return Boolean(unlocked && this.cfg && this.cfg.speedMode === 'max');
+  }
+
   isHighSpeedMode() {
-    return Boolean(this.cfg && this.cfg.ts <= 40);
+    return this.isMaxSpeedMode();
+  }
+
+  getTensionLevel() {
+    return this.isMaxSpeedMode() ? 'max' : this.speedController.getTensionLevel();
+  }
+
+  _getTeamForSide(side) {
+    const s = this.state;
+    if (!s) return 'R';
+    if (side === '19') return s.slots?.S2R4 === RECT.R4A1 ? 'R' : 'B';
+    return s.slots?.S1R4 === RECT.R4A1 ? 'R' : 'B';
+  }
+
+  emitEffect(type, payload = {}) {
+    if (this.isMaxSpeedMode()) return false;
+    const triggered = this.renderer?.triggerEffect?.(type, payload) ?? false;
+    this.hooks.onEffect?.(type, payload, triggered);
+    return triggered;
+  }
+
+  _evaluateVolatilityEffects(eventKind, prevLevel) {
+    const s = this.state;
+    if (!s || !s.inPlay || this.isMaxSpeedMode()) return;
+    const snap = this.speedController.getSnapshot();
+    if (!snap) return;
+
+    const turnIs19 = s.slots?.S0N2 === RECT.GR;
+    const activeSide = turnIs19 ? '19' : '60';
+    const activeTeam = this._getTeamForSide(activeSide);
+
+    // 1) Immediate kill-shot currently available on the die
+    if (
+      snap.killShotOnDie &&
+      (snap.matchKillShotOnDie || snap.leverage >= 0.22 || (s.bonusN || 1) >= 3 || snap.isInf)
+    ) {
+      const key = `${s.turnCount}:${s.Q}:${s.Qn0}`;
+      if (key !== this._lastKillShotKey) {
+        this._lastKillShotKey = key;
+        this.emitEffect('kill_shot', {
+          Q: s.Q,
+          targetSide: activeSide,
+          team: activeTeam,
+          isMatchPoint: snap.matchKillShotOnDie,
+          leverage: snap.leverage,
+        });
+        return;
+      }
+    }
+
+    // 2) Dramatic ExactMatch-V2 win-probability volatility swing
+    if (eventKind === 'roll' || eventKind === 'operate') {
+      const majorW = snap.deltaW >= 0.09;
+      const majorLeveragedP =
+        snap.deltaP >= 0.32 && (snap.leverage >= 0.35 || snap.isNearMP || snap.isMatchPoint || snap.isInf);
+      const suddenClutch = prevLevel === 'calm' && snap.level === 'clutch';
+
+      if (majorW || majorLeveragedP || suddenClutch) {
+        const favor19 = snap.signedDeltaW !== 0 ? snap.signedDeltaW > 0 : snap.signedDeltaP >= 0;
+        const favorTeam = this._getTeamForSide(favor19 ? '19' : '60');
+        this.emitEffect('prob_swing', {
+          Q: s.Q,
+          favorTeam,
+          deltaW: snap.deltaW,
+          deltaP: snap.deltaP,
+          leverage: snap.leverage,
+          isClutch: snap.level === 'clutch',
+        });
+      }
+    }
+  }
+
+  _notifyTensionIfChanged() {
+    const level = this.getTensionLevel();
+    const inPlay = Boolean(this.state?.inPlay);
+    this.renderer?.setTensionAmbient?.(level, inPlay);
+    if (level !== this._lastNotifiedTensionLevel) {
+      this._lastNotifiedTensionLevel = level;
+      this.hooks.onTensionChange?.(level, this.speedController.getTension());
+    }
+  }
+
+  getStepTs(eventKind = 'step', { update = true } = {}) {
+    const prevLevel = this.speedController.getTensionLevel();
+    const ts = this.speedController.getEffectiveTs(
+      this.cfg,
+      this.saveManager.data,
+      this.state,
+      eventKind,
+      { update }
+    );
+    if (this.cfg) {
+      this.cfg.ts = ts;
+    }
+    this._notifyTensionIfChanged();
+    if (update) {
+      this._evaluateVolatilityEffects(eventKind, prevLevel);
+    }
+    return ts;
   }
 
   syncSoundState() {
     if (!this.cfg) return;
-    this.sound.setMuted(this.cfg.soundMuted || this.isHighSpeedMode());
+    const effectiveMuted =
+      this.cfg.soundMuted ||
+      this.cfg.soundVolume <= 0 ||
+      this.isMaxSpeedMode();
+    this.sound.setVolume(this.cfg.soundVolume);
+    this.sound.setMuted(effectiveMuted);
   }
 
   render() {
@@ -79,7 +206,24 @@ export class GameEngine {
       const now = performance.now();
       if (now - this._lastYieldTime >= 16) {
         this._lastYieldTime = now;
-        await new Promise((resolve) => requestAnimationFrame(() => resolve()));
+        await new Promise((resolve) => {
+          const id = setTimeout(() => {
+            signal?.removeEventListener('abort', onAbort);
+            resolve();
+          }, 0);
+          const onAbort = () => {
+            clearTimeout(id);
+            resolve();
+          };
+          if (signal) {
+            if (signal.aborted) {
+              clearTimeout(id);
+              resolve();
+            } else {
+              signal.addEventListener('abort', onAbort, { once: true });
+            }
+          }
+        });
       }
       return;
     }
@@ -447,18 +591,24 @@ export class GameEngine {
     }
   }
 
-  async actionC3(signal = null, isAI = false) {
+  async actionC3(signal = null, isAI = false, { skipAbort = false } = {}) {
     const s = this.state;
     const save = this.saveManager.data;
 
     if (s.menuOpen) {
       if (s.aiTurnPending && !s.gameEnded) return;
-      this.abortAsync();
+      if (!skipAbort) {
+        this.abortAsync();
+      }
       this.betting.resetMatch();
+      this.speedController.resetMatch();
+      const uiTs = this.isMaxSpeedMode() ? this.getStepTs('ui', { update: false }) : 120;
+      const delaySig = skipAbort ? signal : null;
       this.sound.play('click');
-      await this.delay(Math.floor(this.cfg.ts / 4), signal);
+      await this.delay(Math.floor(uiTs / 4), delaySig);
       this.sound.play('stay');
-      await this.delay(Math.floor((this.cfg.ts * 3) / 4), signal);
+      await this.delay(Math.floor((uiTs * 3) / 4), delaySig);
+      if (delaySig?.aborted) return;
 
       const beatTwins =
         !s.isPvP &&
@@ -500,18 +650,19 @@ export class GameEngine {
         }
       }
 
+      this.renderer?.clearEffects?.();
       this.render();
       this.hooks.onStatusChange?.();
 
       if (this.cfg.pendingCreditsReveal) {
         ns.inputLocked = true;
         this.render();
-        await this.delay(this.cfg.ts * 2, null);
+        await this.delay(320, null);
         ns.inputLocked = false;
         this.actionC2();
         this.render();
         ns.inputLocked = true;
-        await this.delay(this.cfg.ts * 2, null);
+        await this.delay(320, null);
         ns.inputLocked = false;
         this.actionC1();
         this.render();
@@ -563,16 +714,19 @@ export class GameEngine {
       s.enabled.C11 = false;
 
       s.bcTriggered = true;
+      this.emitEffect('bc_crash', { Q: s.Q, dir: 'minus' });
       return;
     }
 
     if (s.canOperate) {
       s.Q -= s.Qn0;
-      if (s.Q === GOAL_19 || s.Q === GOAL_60) {
-        await this.delay(Math.floor(this.cfg.ts / 20), signal);
+      const hitGoal = s.Q === GOAL_19 || s.Q === GOAL_60;
+      const ts = this.getStepTs(hitGoal ? 'round_win' : 'operate');
+      if (hitGoal) {
+        await this.delay(Math.floor(ts / 20), signal);
       } else {
         this.sound.play('click');
-        await this.delay(Math.floor(this.cfg.ts / 2), signal);
+        await this.delay(Math.floor(ts / 2), signal);
         this.sound.play('click');
       }
       s.lastDiceType = 0;
@@ -629,6 +783,7 @@ export class GameEngine {
         }
       }
       s.x2State = 2;
+      this.emitEffect('x2_activate', { side: s.slots.S0N2 === RECT.GR ? '19' : '60' });
       return;
     }
 
@@ -656,6 +811,9 @@ export class GameEngine {
       s.slots.S3R3 = RECT.R3D1;
       s.isPvP = true;
       this.cfg.isPvP = true;
+      if (this.cfg.bettingMode) {
+        this.cfg.bettingMode = false;
+      }
       s.enabled.C1 = true;
       s.slots.S1R3 = s.rotateScreen ? RECT.R3E1 : RECT.R3E2;
     } else {
@@ -721,16 +879,19 @@ export class GameEngine {
       s.enabled.C11 = false;
 
       s.bcTriggered = true;
+      this.emitEffect('bc_crash', { Q: s.Q, dir: 'plus' });
       return;
     }
 
     if (s.canOperate) {
       s.Q += s.Qn0;
-      if (s.Q === GOAL_19 || s.Q === GOAL_60) {
-        await this.delay(Math.floor(this.cfg.ts / 20), signal);
+      const hitGoal = s.Q === GOAL_19 || s.Q === GOAL_60;
+      const ts = this.getStepTs(hitGoal ? 'round_win' : 'operate');
+      if (hitGoal) {
+        await this.delay(Math.floor(ts / 20), signal);
       } else {
         this.sound.play('click');
-        await this.delay(Math.floor(this.cfg.ts / 2), signal);
+        await this.delay(Math.floor(ts / 2), signal);
         this.sound.play('click');
       }
       s.lastDiceType = 0;
@@ -856,13 +1017,16 @@ export class GameEngine {
       s.showQ = true;
       s.x2State = 0;
 
+      this.speedController.resetRound(s);
+      this._notifyTensionIfChanged();
+
       s.enabled = {
         C0: false, C1: false, C2: true, C3: false, C4: false,
         C5: true, C6: false, C7: false, C8: false, C9: false,
         C10: false, C11: false,
       };
 
-      if (s.twinsMode && s.aiLv === 2) {
+      if (s.twinsMode && s.aiLv === AI_LV_PROB) {
         s.slots.S5R2 = RECT.R2E1;
         s.twinsBlueIdx = 0;
       }
@@ -907,7 +1071,7 @@ export class GameEngine {
 
     if (!this.cfg.twinsWinScreen && isAllOnesOnMain(s) && save.progressStage > 3 && !this.cfg.bettingMode) {
       s.twinsMode = true;
-      s.aiLv = 2;
+      s.aiLv = AI_LV_PROB;
       s.infiniteMode = false;
       s.slots.S1R5 = RECT.R5A1;
       s.slots.S1R3 = save.progressStage >= 5 ? RECT.EMP : RECT.R3A0;
@@ -915,6 +1079,7 @@ export class GameEngine {
       if (save.progressStage < 5) {
         s.targetC = 3;
       }
+      this.emitEffect('twins_trigger', {});
     }
 
     s.dice.mainBackup = {
@@ -938,17 +1103,21 @@ export class GameEngine {
     }
 
     if (this.cfg.bettingMode) {
+      s.infiniteMode = false;
+      this.cfg.infiniteMode = false;
+      s.slots.S1R5 = RECT.R5A1;
+      s.slots.S2N0 = RECT.EMP;
       s.slots.S3R3 = RECT.R3D6;
       s.botMode = true;
       s.aiOn19Side = true;
       this.cfg.botModeSaved = true;
-      s.aiLv = 2;
+      s.aiLv = AI_LV_PROB;
     }
 
-    if (save.progressStage === 0) s.aiLv = 0;
-    else if (save.progressStage === 1) s.aiLv = 4;
-    else if (save.progressStage === 2) s.aiLv = 1;
-    else if (save.progressStage === 3) s.aiLv = 2;
+    if (save.progressStage === 0) s.aiLv = AI_LV_MAP[1];
+    else if (save.progressStage === 1) s.aiLv = AI_LV_MAP[2];
+    else if (save.progressStage === 2) s.aiLv = AI_LV_MAP[3];
+    else if (save.progressStage === 3) s.aiLv = AI_LV_MAP[4];
 
     this._applyAiLevelButtons(s.aiLv);
 
@@ -972,15 +1141,9 @@ export class GameEngine {
         milestone: save.bettingMilestone,
       });
 
-      this.cfg.ts = Math.max(0, 40 - save.aiSpeedBonus);
+      this.speedController.resetMatch();
       this.syncSoundState();
-
-      s.dice.d20.diff1 = 1;
-      s.dice.d20.diff2 = 13;
-      this.render();
-      await this.delay(450, null);
-      s.dice.d20.diff1 = 10;
-      s.dice.d20.diff2 = 10;
+      this._notifyTensionIfChanged();
       this.render();
     }
 
@@ -1028,14 +1191,14 @@ export class GameEngine {
 
   _applyAiLevelButtons(aiLv) {
     const s = this.state;
-    s.slots.S1R2 = aiLv === 0 ? RECT.R2C1 : RECT.R2D1;
-    s.slots.S2R2 = aiLv === 4 ? RECT.R2C2 : RECT.R2D2;
-    s.slots.S3R2 = aiLv === 1 ? RECT.R2C3 : RECT.R2D3;
-    s.slots.S4R2 = aiLv === 2 ? RECT.R2C4 : RECT.R2D4;
-    s.enabled.C5 = aiLv !== 0;
-    s.enabled.C6 = aiLv !== 4;
-    s.enabled.C7 = aiLv !== 1;
-    s.enabled.C8 = aiLv !== 2;
+    s.slots.S1R2 = aiLv === AI_LV_MAP[1] ? RECT.R2C1 : RECT.R2D1;
+    s.slots.S2R2 = aiLv === AI_LV_MAP[2] ? RECT.R2C2 : RECT.R2D2;
+    s.slots.S3R2 = aiLv === AI_LV_MAP[3] ? RECT.R2C3 : RECT.R2D3;
+    s.slots.S4R2 = aiLv === AI_LV_MAP[4] ? RECT.R2C4 : RECT.R2D4;
+    s.enabled.C5 = aiLv !== AI_LV_MAP[1];
+    s.enabled.C6 = aiLv !== AI_LV_MAP[2];
+    s.enabled.C7 = aiLv !== AI_LV_MAP[3];
+    s.enabled.C8 = aiLv !== AI_LV_MAP[4];
   }
 
   actionC5(isAI = false) {
@@ -1043,9 +1206,9 @@ export class GameEngine {
     this.sound.play('click');
 
     if (s.aiSetup) {
-      s.aiLv = 0;
-      this.cfg.aiLv = 0;
-      this._applyAiLevelButtons(0);
+      s.aiLv = AI_LV_MAP[1];
+      this.cfg.aiLv = AI_LV_MAP[1];
+      this._applyAiLevelButtons(AI_LV_MAP[1]);
       return;
     }
 
@@ -1115,6 +1278,15 @@ export class GameEngine {
       }
       s.lastDiceType = 4;
       this._updateUndoFrame();
+      if (s.enabled.C6) {
+        this.emitEffect('die_promote', { fromDie: 4, toDie: 8 });
+      }
+      if (val === 4) {
+        this.emitEffect('high_roll', { dieType: 4, val });
+      }
+      if (!isAI) {
+        this.getStepTs('roll');
+      }
     }
 
     pushTwinsKeyDigit(s, this.saveManager.data, 1);
@@ -1125,9 +1297,9 @@ export class GameEngine {
     this.sound.play('click');
 
     if (s.aiSetup) {
-      s.aiLv = 4;
-      this.cfg.aiLv = 4;
-      this._applyAiLevelButtons(4);
+      s.aiLv = AI_LV_MAP[2];
+      this.cfg.aiLv = AI_LV_MAP[2];
+      this._applyAiLevelButtons(AI_LV_MAP[2]);
       return;
     }
 
@@ -1182,6 +1354,15 @@ export class GameEngine {
       }
       s.lastDiceType = 8;
       this._updateUndoFrame();
+      if (s.enabled.C7) {
+        this.emitEffect('die_promote', { fromDie: 8, toDie: 12 });
+      }
+      if (val >= 7) {
+        this.emitEffect('high_roll', { dieType: 8, val });
+      }
+      if (!isAI) {
+        this.getStepTs('roll');
+      }
     }
 
     pushTwinsKeyDigit(s, this.saveManager.data, 2);
@@ -1192,9 +1373,9 @@ export class GameEngine {
     this.sound.play('click');
 
     if (s.aiSetup) {
-      s.aiLv = 1;
-      this.cfg.aiLv = 1;
-      this._applyAiLevelButtons(1);
+      s.aiLv = AI_LV_MAP[3];
+      this.cfg.aiLv = AI_LV_MAP[3];
+      this._applyAiLevelButtons(AI_LV_MAP[3]);
       return;
     }
 
@@ -1223,6 +1404,7 @@ export class GameEngine {
         if (s.delta60.d0 === 12) s.delta60 = { d0: 10, d1: 10, d2: 10, d3: 10, undoSpent: 0 };
         if (s.delta19.d0 === 12) s.delta19 = { d0: 10, d1: 10, d2: 10, d3: 10, undoSpent: 0 };
         this.nPlus(false);
+        this.emitEffect('bonus_d12_10', { val: 10 });
       }
 
       if (!s.diceSecondRoll) {
@@ -1270,6 +1452,15 @@ export class GameEngine {
       }
       s.lastDiceType = 12;
       this._updateUndoFrame();
+      if (s.enabled.C8) {
+        this.emitEffect('die_promote', { fromDie: 12, toDie: 20 });
+      }
+      if (val >= 11) {
+        this.emitEffect('high_roll', { dieType: 12, val });
+      }
+      if (!isAI) {
+        this.getStepTs('roll');
+      }
     }
 
     pushTwinsKeyDigit(s, this.saveManager.data, 3);
@@ -1280,9 +1471,9 @@ export class GameEngine {
     this.sound.play('click');
 
     if (s.aiSetup) {
-      s.aiLv = 2;
-      this.cfg.aiLv = 2;
-      this._applyAiLevelButtons(2);
+      s.aiLv = AI_LV_MAP[4];
+      this.cfg.aiLv = AI_LV_MAP[4];
+      this._applyAiLevelButtons(AI_LV_MAP[4]);
       return;
     }
 
@@ -1314,6 +1505,11 @@ export class GameEngine {
         s.delta60 = { d0: 10, d1: 10, d2: 10, d3: 10, undoSpent: 0 };
         s.delta19 = { d0: 10, d1: 10, d2: 10, d3: 10, undoSpent: 0 };
         this.nPlus(false);
+        if (val === 10) {
+          this.emitEffect('bonus_d20_10', { val: 10 });
+        }
+      } else if (val >= 17) {
+        this.emitEffect('high_roll', { dieType: 20, val });
       }
 
       s.dice.d20.o1 = val;
@@ -1340,15 +1536,17 @@ export class GameEngine {
 
         s.dice.d20.diff1 = 2;
         s.dice.d20.diff2 = 12;
+        this.emitEffect('d20_20_roll', { val: 20 });
         this.render();
-        await this.delay(this.cfg.ts * 3, signal);
+        const ts20 = this.getStepTs('d20_20');
+        await this.delay(ts20 * 3, signal);
         if (signal?.aborted) return;
 
         s.bonusDelta = { p0: 10, p1: 10, p2: 10 };
         s.dice.d20.diff1 = 10;
         s.dice.d20.diff2 = 10;
         this.render();
-        await this.delay(this.cfg.ts, signal);
+        await this.delay(ts20, signal);
         if (signal?.aborted) return;
 
         s.bonusN = s.bonusN * 2 - 1;
@@ -1363,6 +1561,9 @@ export class GameEngine {
         s.slots.S4R3 = savedS4R3;
         s.inputLocked = prevLock;
         this.sound.play('effect');
+        this.emitEffect('d20_20_double', { bonusN: s.bonusN });
+      } else if (!isAI) {
+        this.getStepTs('roll');
       }
 
       s.slots.S3R3 = RECT.R3A1;
@@ -1421,6 +1622,7 @@ export class GameEngine {
     };
 
     this.restoreUndoSnapshot();
+    this.emitEffect('undo', { side: '60' });
   }
 
   actionC11() {
@@ -1446,6 +1648,7 @@ export class GameEngine {
     };
 
     this.restoreUndoSnapshot();
+    this.emitEffect('undo', { side: '19' });
   }
 
   actionUndoActive() {
@@ -1468,7 +1671,7 @@ export class GameEngine {
     this.setAiSlot(9);
     await this.postActionUpdate(signal);
     this.render();
-    await this.delay(this.cfg.ts, signal);
+    await this.delay(this.getStepTs('undo'), signal);
     if (signal?.aborted) return;
 
     let nextAiSlot = 5;
@@ -1486,14 +1689,14 @@ export class GameEngine {
 
     await this.postActionUpdate(signal);
     this.render();
-    await this.delay(this.cfg.ts, signal);
+    await this.delay(this.getStepTs('roll'), signal);
   }
 
   // ==================== POST-ACTION RULES ====================
 
   async postActionUpdate(signal = null) {
     const s = this.state;
-    if (!s.inPlay) return;
+    if (!s.inPlay || s.gameEnded) return;
 
     if (this.turnJustEnded) {
       this.turnJustEnded = false;
@@ -1545,9 +1748,10 @@ export class GameEngine {
       }
 
       if (s.Q === BONUS_Q) {
-        await this.delay(Math.floor(this.cfg.ts / 2), signal);
+        await this.delay(Math.floor(this.getStepTs('bonus_q40') / 2), signal);
         this.sound.play('effect');
         this.nPlus(false);
+        this.emitEffect('bonus_q40', { Q: BONUS_Q });
       }
 
       if (s.slots.S0N2 === RECT.GR) {
@@ -1663,15 +1867,28 @@ export class GameEngine {
       s.dice.d20.color = 'B';
       s.dice.d4.glyph = s.dice.last4Val || 10;
 
+      const winTs = this.getStepTs('round_win');
       if (s.aiModeActive) {
-        await this.delay(Math.floor((this.cfg.ts * 3) / 2), signal);
+        await this.delay(Math.floor((winTs * 3) / 2), signal);
         if (s.aiColor === 'B') this.setAiSlot(2);
         else this.setAiSlot(1);
       }
 
-      await this.delay(Math.floor(this.cfg.ts / 4), signal);
+      await this.delay(Math.floor(winTs / 4), signal);
       this.sound.play('effect');
-      await this.delay(Math.floor(this.cfg.ts / 2), signal);
+      const roundLimit = s.targetC * 100;
+      const willEndMatch =
+        s.score60 >= roundLimit ||
+        s.score19 >= roundLimit ||
+        (!s.infiniteMode && (s.score60 >= 1000 || s.score19 >= 1000)) ||
+        s.infiniteWin !== 0;
+      if (!willEndMatch) {
+        this.emitEffect('round_win', {
+          winnerSide: roundWinner,
+          team: this._getTeamForSide(roundWinner),
+        });
+      }
+      await this.delay(Math.floor(winTs / 2), signal);
       this.sound.play('stay');
       this.render();
 
@@ -1737,6 +1954,16 @@ export class GameEngine {
       s.aiTurnPending = false;
       s.botMode = false;
       s.infiniteWin = 0;
+      this.speedController.resetMatch();
+      this._notifyTensionIfChanged();
+      if (beatTwins) {
+        this.emitEffect('twins_clear', { team: 'B' });
+      } else {
+        this.emitEffect('match_win', {
+          winnerSide: win19 ? '19' : '60',
+          team: redWon ? 'R' : 'B',
+        });
+      }
       this.render();
       this.hooks.onStatusChange?.();
       return;
@@ -1750,7 +1977,8 @@ export class GameEngine {
       s.slots.S0N2 = RECT.EMP;
       this.render();
 
-      await this.delay(this.cfg.ts * 3, signal);
+      const swapTs = this.getStepTs('round_swap');
+      await this.delay(swapTs * 3, signal);
       if (signal?.aborted) return;
 
       this.sound.play('stay');
@@ -1775,9 +2003,13 @@ export class GameEngine {
           const aiOwns19 =
             (s.slots.S2R4 === RECT.R4A1 && s.aiColor === 'R') ||
             (s.slots.S2R4 === RECT.R4A2 && s.aiColor === 'B');
-          if (aiOwns19) {
+          if (s.botMode || s.botNextRound || aiOwns19) {
             this.setAiSlot(3);
-            if ((stack19 < 7 && N < 4) || (stack19 < 4 && N > 3 && N < 6 && stack19 + 3 > stack60)) {
+            const wantX2 =
+              s.aiLv === AI_LV_PROB
+                ? decideProbAiX2(s, true)
+                : (stack19 < 7 && N < 4) || (stack19 < 4 && N > 3 && N < 6 && stack19 + 3 > stack60);
+            if (wantX2) {
               await this.actionC3(signal, true);
             }
             s.enabled.C3 = false;
@@ -1786,9 +2018,13 @@ export class GameEngine {
           const aiOwns60 =
             (s.slots.S1R4 === RECT.R4A1 && s.aiColor === 'R') ||
             (s.slots.S1R4 === RECT.R4A2 && s.aiColor === 'B');
-          if (aiOwns60) {
+          if (s.botMode || s.botNextRound || aiOwns60) {
             this.setAiSlot(3);
-            if ((stack60 < 7 && N < 4) || (stack60 < 4 && N > 3 && N < 6 && stack60 + 3 > stack19)) {
+            const wantX2 =
+              s.aiLv === AI_LV_PROB
+                ? decideProbAiX2(s, false)
+                : (stack60 < 7 && N < 4) || (stack60 < 4 && N > 3 && N < 6 && stack60 + 3 > stack19);
+            if (wantX2) {
               await this.actionC3(signal, true);
             }
             s.enabled.C3 = false;
@@ -1796,7 +2032,6 @@ export class GameEngine {
         }
       }
 
-      s.inputLocked = false;
       this.render();
     }
   }
@@ -1805,16 +2040,16 @@ export class GameEngine {
     const save = this.saveManager.data;
     const lv = this.state.aiLv;
     let changed = false;
-    if (lv === 0 && save.progressStage === 0) {
+    if (lv === AI_LV_MAP[1] && save.progressStage === 0) {
       save.progressStage = 1;
       changed = true;
-    } else if (lv === 4 && save.progressStage === 1) {
+    } else if (lv === AI_LV_MAP[2] && save.progressStage === 1) {
       save.progressStage = 2;
       changed = true;
-    } else if (lv === 1 && save.progressStage === 2) {
+    } else if (lv === AI_LV_MAP[3] && save.progressStage === 2) {
       save.progressStage = 3;
       changed = true;
-    } else if (lv === 2 && save.progressStage === 3) {
+    } else if (lv === AI_LV_MAP[4] && save.progressStage === 3) {
       save.progressStage = 4;
       changed = true;
       if (!save.creditsShownOnce) {
@@ -1830,7 +2065,7 @@ export class GameEngine {
 
   async handleButton(buttonId) {
     const s = this.state;
-    if (s.inputLocked) return;
+    if (s.inputLocked || this.aiLoopRunning) return;
     if (!s.enabled[buttonId]) return;
 
     this.sound.unlock();
@@ -1859,7 +2094,7 @@ export class GameEngine {
 
   async handleKey1() {
     const s = this.state;
-    if (s.inputLocked) return;
+    if (s.inputLocked || this.aiLoopRunning) return;
     this.sound.unlock();
     const signal = this._ensureSignal();
 
@@ -1878,7 +2113,7 @@ export class GameEngine {
 
   async handleUndoKey() {
     const s = this.state;
-    if (s.inputLocked) return;
+    if (s.inputLocked || this.aiLoopRunning) return;
     if (!s.enabled.C10 && !s.enabled.C11) return;
     this.sound.unlock();
     const signal = this._ensureSignal();
@@ -1888,69 +2123,116 @@ export class GameEngine {
     this.render();
   }
 
+  setSoundVolume(volume, { persist = true } = {}) {
+    if (!this.cfg || this.isMaxSpeedMode()) return;
+    const clamped = Math.max(0, Math.min(100, Math.round(Number(volume) || 0)));
+    this.cfg.soundVolume = clamped;
+    if (clamped <= 0) {
+      this.cfg.soundMuted = true;
+    } else {
+      this.cfg.soundMuted = false;
+      this.cfg.lastNonZeroVolume = clamped;
+    }
+    this.saveManager.data.soundVolume = clamped;
+    this.saveManager.data.soundMuted = this.cfg.soundMuted;
+    if (persist) {
+      this.saveManager.save();
+    }
+    this.syncSoundState();
+    this.hooks.onStatusChange?.();
+  }
+
   async toggleSound() {
     const s = this.state;
-    if (s.inputLocked) return;
+    if (!this.cfg) return;
 
-    // High-speed mode locks audio muted without altering saved user sound preference
-    if (this.isHighSpeedMode()) {
+    // Max-speed mode locks audio muted without altering saved user sound preference
+    if (this.isMaxSpeedMode()) {
       this.syncSoundState();
       this.hooks.onStatusChange?.();
-      s.dice.d20.diff2 = 13;
-      this.render();
-      await this.delay(400, null);
-      s.dice.d20.diff2 = 10;
-      this.render();
+      if (s && !s.inPlay && !s.inputLocked) {
+        s.dice.d20.diff2 = 13;
+        this.render();
+        await this.delay(400, null);
+        s.dice.d20.diff2 = 10;
+        this.render();
+      }
       return;
     }
 
-    const muted = !this.cfg.soundMuted;
-    this.cfg.soundMuted = muted;
-    this.saveManager.data.soundMuted = muted;
+    const currentlyMuted = this.cfg.soundMuted || this.cfg.soundVolume <= 0;
+    if (currentlyMuted) {
+      this.cfg.soundMuted = false;
+      if (this.cfg.soundVolume <= 0) {
+        this.cfg.soundVolume = this.cfg.lastNonZeroVolume > 0 ? this.cfg.lastNonZeroVolume : 100;
+      }
+    } else {
+      if (this.cfg.soundVolume > 0) {
+        this.cfg.lastNonZeroVolume = this.cfg.soundVolume;
+      }
+      this.cfg.soundMuted = true;
+    }
+
+    this.saveManager.data.soundMuted = this.cfg.soundMuted;
+    this.saveManager.data.soundVolume = this.cfg.soundVolume;
     this.saveManager.save();
     this.syncSoundState();
     this.hooks.onStatusChange?.();
 
-    s.dice.d20.diff2 = muted ? 13 : 11;
-    this.render();
-    await this.delay(400, null);
-    s.dice.d20.diff2 = 10;
-    this.render();
+    if (s && !s.inPlay && !s.inputLocked) {
+      s.dice.d20.diff2 = this.cfg.soundMuted ? 13 : 11;
+      this.render();
+      await this.delay(400, null);
+      s.dice.d20.diff2 = 10;
+      this.render();
+    }
+  }
+
+  async toggleSpeedMode() {
+    const s = this.state;
+    const save = this.saveManager.data;
+    if (!this.cfg || save.progressStage < 5) return;
+
+    const nextMode = this.cfg.speedMode === 'max' ? 'auto' : 'max';
+    this.cfg.speedMode = nextMode;
+    save.speedMode = nextMode;
+    this.saveManager.save();
+
+    this.getStepTs('ui', { update: false });
+    this.syncSoundState();
+    this.renderer?.setEffectsSuppressed?.(this.isMaxSpeedMode());
+    this._notifyTensionIfChanged();
+    this.hooks.onStatusChange?.();
+
+    if (s && !s.inPlay && !s.inputLocked) {
+      s.dice.d20.diff1 = nextMode === 'max' ? 1 : 2;
+      s.dice.d20.diff2 = nextMode === 'max' ? 13 : (this.cfg.soundMuted || this.cfg.soundVolume <= 0 ? 13 : 11);
+      this.render();
+      await this.delay(400, null);
+      s.dice.d20.diff1 = 10;
+      s.dice.d20.diff2 = 10;
+      this.render();
+    }
   }
 
   async cycleAiSpeed() {
-    const s = this.state;
-    const save = this.saveManager.data;
-    if (s.inputLocked || save.progressStage < 5) return;
-
-    if (this.cfg.ts === 160) {
-      this.cfg.ts = Math.max(0, 40 - save.aiSpeedBonus);
-      s.dice.d20.diff1 = 1;
-      s.dice.d20.diff2 = 13;
-    } else if (this.cfg.ts <= 40) {
-      this.cfg.ts = 80;
-      s.dice.d20.diff1 = 2;
-      s.dice.d20.diff2 = this.cfg.soundMuted ? 13 : 11;
-    } else {
-      this.cfg.ts = 160;
-      s.dice.d20.diff1 = 3;
-    }
-    this.syncSoundState();
-    this.hooks.onStatusChange?.();
-    this.render();
-    await this.delay(400, null);
-    s.dice.d20.diff1 = 10;
-    s.dice.d20.diff2 = 10;
-    this.render();
+    return this.toggleSpeedMode();
   }
 
   async toggleBettingMode() {
     const s = this.state;
     const save = this.saveManager.data;
     const onMain = s.slots.S3R3 === RECT.R3D1 || s.slots.S3R3 === RECT.R3D2;
-    if (s.inputLocked || save.progressStage < 5 || !onMain) return;
+    if (s.inputLocked || this.aiLoopRunning || save.progressStage < 5 || !onMain) return;
 
     this.cfg.bettingMode = !this.cfg.bettingMode;
+    if (this.cfg.bettingMode && s.isPvP) {
+      s.isPvP = false;
+      this.cfg.isPvP = false;
+      s.slots.S3R3 = RECT.R3D2;
+      s.slots.S1R3 = RECT.R3D5;
+      s.enabled.C1 = false;
+    }
     s.dice.d20.diff2 = this.cfg.bettingMode ? 0 : 12;
     this.hooks.onStatusChange?.();
     this.render();
@@ -1962,9 +2244,15 @@ export class GameEngine {
   forceReturnToMain() {
     this.abortAsync();
     this.betting.resetMatch();
+    this.speedController.resetMatch();
     this.cfg.twinsWinScreen = false;
     this.state = createMatchState(this.cfg);
+    this._lastKillShotKey = '';
+    this.getStepTs('ui', { update: false });
     this.syncSoundState();
+    this.renderer?.setEffectsSuppressed?.(this.isMaxSpeedMode());
+    this.renderer?.clearEffects?.();
+    this._notifyTensionIfChanged();
     this.render();
     this.hooks.onStatusChange?.();
   }
@@ -2047,11 +2335,13 @@ export class GameEngine {
             s.inputLocked = false;
             if (signal.aborted) break;
 
-            await this.actionC3(signal, false);
+            await this.actionC3(signal, false, { skipAbort: true });
+            if (signal.aborted) break;
             await this.actionC4(signal, false);
             this.render();
-            if (playAgain) {
+            if (playAgain && !signal.aborted) {
               await this.actionC4(signal, false);
+              if (signal.aborted || !this.state.bettingActive) break;
               await this.postActionUpdate(signal);
               this.render();
               continue;

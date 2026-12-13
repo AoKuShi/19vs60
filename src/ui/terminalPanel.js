@@ -10,6 +10,7 @@ export class TerminalPanel {
     this.onVisibilityChange = onVisibilityChange;
 
     this._pendingResolver = null;
+    this._pendingTimer = null;
     this._isOpen = false;
     this._lastView = { kind: 'welcome', payload: null };
 
@@ -42,6 +43,10 @@ export class TerminalPanel {
   }
 
   cancelPending() {
+    if (this._pendingTimer) {
+      clearTimeout(this._pendingTimer);
+      this._pendingTimer = null;
+    }
     if (this._pendingResolver) {
       const res = this._pendingResolver;
       this._pendingResolver = null;
@@ -218,23 +223,22 @@ export class TerminalPanel {
       this.controlsEl.innerHTML = '';
       return new Promise((resolve) => {
         this._pendingResolver = resolve;
-        const t = setTimeout(() => {
-          if (this._pendingResolver === resolve) {
-            this._pendingResolver = null;
-            resolve(true);
+        const finishAutoPass = () => {
+          if (this._pendingTimer) {
+            clearTimeout(this._pendingTimer);
+            this._pendingTimer = null;
           }
-        }, 650);
-        const btn = document.createElement('button');
-        btn.className = 'bet-btn bet-pass';
-        btn.textContent = this._t('terminal.betNextRoundBtn');
-        btn.onclick = () => {
-          clearTimeout(t);
           if (this._pendingResolver === resolve) {
             this._pendingResolver = null;
             this.controlsEl.innerHTML = '';
             resolve(true);
           }
         };
+        this._pendingTimer = setTimeout(finishAutoPass, 650);
+        const btn = document.createElement('button');
+        btn.className = 'bet-btn bet-pass';
+        btn.textContent = this._t('terminal.betNextRoundBtn');
+        btn.onclick = finishAutoPass;
         this.controlsEl.appendChild(btn);
       });
     }

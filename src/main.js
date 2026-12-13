@@ -13,7 +13,9 @@ import { RulebookModal } from './ui/rulebookModal.js';
 function bootstrap() {
   const canvas = document.getElementById('game-canvas');
   const btnRules = document.getElementById('btn-rules');
+  const soundControl = document.getElementById('sound-control');
   const btnSound = document.getElementById('btn-sound');
+  const soundVolumeSlider = document.getElementById('sound-volume');
   const btnSpeed = document.getElementById('btn-speed');
   const btnBetting = document.getElementById('btn-betting');
   const btnTerminal = document.getElementById('btn-terminal');
@@ -23,7 +25,7 @@ function bootstrap() {
 
   const saveManager = new SaveManager();
   const i18n = new I18nManager(saveManager);
-  const soundManager = new SoundManager(saveManager.data.soundMuted);
+  const soundManager = new SoundManager(saveManager.data.soundMuted, saveManager.data.soundVolume);
   const renderer = new CanvasRenderer(canvas);
   const bettingManager = new BettingManager(saveManager, i18n);
 
@@ -62,34 +64,50 @@ function bootstrap() {
     },
   });
 
+  const applyTensionUI = (level) => {
+    const isMax = engine.isMaxSpeedMode();
+    const inPlay = Boolean(engine.state?.inPlay);
+    btnSpeed.classList.toggle('is-tension-focus', !isMax && level === 'focus');
+    btnSpeed.classList.toggle('is-tension-clutch', !isMax && level === 'clutch');
+    canvas.classList.toggle('is-tension-focus', !isMax && inPlay && level === 'focus');
+    canvas.classList.toggle('is-tension-clutch', !isMax && inPlay && level === 'clutch');
+  };
+
   const updateToolbar = () => {
     const t = (k, v) => i18n.t(k, v);
     const d = saveManager.data;
     const unlockedBetting = d.progressStage >= 5;
-    const isHighSpeed = cfg.ts <= 40;
+    const isMaxSpeed = engine.isMaxSpeedMode();
+    const effectiveMuted = isMaxSpeed || cfg.soundMuted || cfg.soundVolume <= 0;
+    const displayVol = effectiveMuted ? 0 : cfg.soundVolume;
 
     btnRules.textContent = d.rulebookCleared ? t('topbar.rulesCleared') : t('topbar.rules');
     btnRules.classList.toggle('is-active', rulebookModal.isOpen());
 
-    if (isHighSpeed) {
-      btnSound.textContent = t('topbar.soundLocked');
-      btnSound.classList.add('is-muted', 'is-locked');
-      btnSound.disabled = true;
-    } else {
-      btnSound.textContent = cfg.soundMuted ? t('topbar.soundOff') : t('topbar.soundOn');
-      btnSound.classList.toggle('is-muted', cfg.soundMuted);
-      btnSound.classList.remove('is-locked');
-      btnSound.disabled = false;
-    }
+    soundControl.classList.toggle('is-locked', isMaxSpeed);
+    soundControl.classList.toggle('is-muted', effectiveMuted);
+    btnSound.disabled = isMaxSpeed;
+    soundVolumeSlider.disabled = isMaxSpeed;
+    btnSound.textContent = effectiveMuted ? '🔇' : displayVol < 45 ? '🔉' : '🔊';
+    soundVolumeSlider.value = String(displayVol);
+    soundVolumeSlider.style.setProperty('--vol-pct', `${displayVol}%`);
+
+    const soundTip = isMaxSpeed
+      ? t('topbar.soundLocked')
+      : effectiveMuted
+        ? t('topbar.soundOff')
+        : `${t('topbar.soundOn')} (${displayVol}%)`;
+    btnSound.setAttribute('aria-label', soundTip);
+    btnSound.title = soundTip;
+    soundControl.title = soundTip;
+    soundVolumeSlider.setAttribute('aria-label', t('topbar.soundVolumeAria'));
 
     btnSpeed.hidden = !unlockedBetting;
     if (unlockedBetting) {
-      btnSpeed.textContent = isHighSpeed
-        ? t('topbar.speed1')
-        : cfg.ts === 80
-          ? t('topbar.speed2')
-          : t('topbar.speed3');
+      btnSpeed.textContent = isMaxSpeed ? t('topbar.speedMax') : t('topbar.speedAuto');
+      btnSpeed.classList.toggle('is-speed-max', isMaxSpeed);
     }
+    applyTensionUI(engine.getTensionLevel());
 
     btnBetting.hidden = !unlockedBetting;
     if (unlockedBetting) {
@@ -113,10 +131,10 @@ function bootstrap() {
     i18n,
     onAfterImport: () => {
       cfg.soundMuted = saveManager.data.soundMuted;
+      cfg.soundVolume = saveManager.data.soundVolume;
+      cfg.lastNonZeroVolume = cfg.soundVolume > 0 ? cfg.soundVolume : 100;
+      cfg.speedMode = saveManager.data.progressStage >= 5 && saveManager.data.speedMode === 'max' ? 'max' : 'auto';
       cfg.bettingMode = false;
-      if (saveManager.data.progressStage < 5) {
-        cfg.ts = 160;
-      }
       i18n.syncFromSave();
       rulebookModal.resetProgress();
       engine.forceReturnToMain();
@@ -127,8 +145,10 @@ function bootstrap() {
     },
     onAfterReset: () => {
       cfg.soundMuted = false;
+      cfg.soundVolume = 100;
+      cfg.lastNonZeroVolume = 100;
+      cfg.speedMode = 'auto';
       cfg.bettingMode = false;
-      cfg.ts = 160;
       cfg.aiLv = 0;
       cfg.targetC = 3;
       cfg.infiniteMode = false;
@@ -156,6 +176,7 @@ function bootstrap() {
     bettingManager,
     hooks: {
       onStatusChange: () => updateToolbar(),
+      onTensionChange: (level) => applyTensionUI(level),
       onOpenSettingsModal: () => saveModal.open(),
       onTerminalMessage: (type, payload) => {
         terminalPanel.showEventMessage(type, payload);
@@ -218,11 +239,28 @@ function bootstrap() {
   btnSound.addEventListener('click', () => {
     soundManager.unlock();
     engine.toggleSound();
+    btnSound.blur();
+  });
+
+  soundVolumeSlider.addEventListener('input', () => {
+    soundManager.unlock();
+    engine.setSoundVolume(soundVolumeSlider.value, { persist: false });
+  });
+
+  soundVolumeSlider.addEventListener('change', () => {
+    soundManager.unlock();
+    engine.setSoundVolume(soundVolumeSlider.value, { persist: true });
+    soundVolumeSlider.blur();
+  });
+
+  soundVolumeSlider.addEventListener('pointerup', () => {
+    soundVolumeSlider.blur();
   });
 
   btnSpeed.addEventListener('click', () => {
     soundManager.unlock();
-    engine.cycleAiSpeed();
+    engine.toggleSpeedMode();
+    btnSpeed.blur();
   });
 
   btnBetting.addEventListener('click', () => {

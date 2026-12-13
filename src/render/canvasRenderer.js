@@ -1,18 +1,24 @@
 import { BOARD_W, BOARD_H, RECT, getGlyph } from '../core/constants.js';
 import { splitScoreDigits, isRotatedView } from '../core/state.js';
 import { buildAtlasCanvas } from './atlasData.js';
+import { EffectsManager } from './effectsManager.js';
 
 export class CanvasRenderer {
   constructor(displayCanvas) {
     this.displayCanvas = displayCanvas;
     this.displayCtx = displayCanvas.getContext('2d');
     this.atlas = buildAtlasCanvas();
+    this.effects = new EffectsManager({ canvasEl: displayCanvas });
 
     this.buffer = document.createElement('canvas');
     this.buffer.width = BOARD_W;
     this.buffer.height = BOARD_H;
     this.bctx = this.buffer.getContext('2d');
     this.bctx.imageSmoothingEnabled = false;
+
+    this._lastState = null;
+    this._rafId = null;
+    this._onFxFrame = this._onFxFrame.bind(this);
   }
 
   _blit(rect, dx, dy) {
@@ -22,6 +28,98 @@ export class CanvasRenderer {
       rect[0], rect[1], rect[2], rect[3],
       dx, dy, rect[2], rect[3]
     );
+  }
+
+  triggerEffect(type, payload) {
+    const started = this.effects.trigger(type, payload);
+    if (started) {
+      this._scheduleFxLoop();
+    }
+    return started;
+  }
+
+  setEffectsSuppressed(suppressed) {
+    this.effects.setSuppressed(suppressed);
+    if (suppressed) {
+      this._stopFxLoop();
+      if (this._lastState) this._present(performance.now());
+    }
+  }
+
+  setTensionAmbient(level, inPlay) {
+    this.effects.setAmbientState(level, inPlay);
+    if (this.effects.hasActiveEffects()) {
+      this._scheduleFxLoop();
+    } else if (this._lastState && this._rafId === null) {
+      this._present(performance.now());
+    }
+  }
+
+  clearEffects() {
+    this.effects.clear();
+    this._stopFxLoop();
+    if (this._lastState) {
+      this._present(performance.now());
+    }
+  }
+
+  _scheduleFxLoop() {
+    if (this._rafId !== null || typeof requestAnimationFrame !== 'function') return;
+    this._rafId = requestAnimationFrame(this._onFxFrame);
+  }
+
+  _stopFxLoop() {
+    if (this._rafId !== null && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(this._rafId);
+      this._rafId = null;
+    }
+  }
+
+  _onFxFrame(now) {
+    this._rafId = null;
+    if (!this._lastState) return;
+    this.effects.update(now);
+    this._present(now);
+    if (this.effects.hasActiveEffects()) {
+      this._scheduleFxLoop();
+    }
+  }
+
+  _present(now = performance.now()) {
+    const state = this._lastState;
+    if (!state) return;
+
+    const dctx = this.displayCtx;
+    const dw = this.displayCanvas.width;
+    const dh = this.displayCanvas.height;
+    const rotated = isRotatedView(state);
+    const sx = dw / BOARD_W;
+    const sy = dh / BOARD_H;
+
+    dctx.save();
+    dctx.imageSmoothingEnabled = false;
+    dctx.clearRect(0, 0, dw, dh);
+    if (rotated) {
+      dctx.translate(dw, dh);
+      dctx.rotate(Math.PI);
+    }
+    dctx.drawImage(this.buffer, 0, 0, BOARD_W, BOARD_H, 0, 0, dw, dh);
+
+    if (this.effects.hasActiveEffects()) {
+      dctx.save();
+      dctx.scale(sx, sy);
+      this.effects.drawBoardSpace(dctx, now);
+      dctx.restore();
+    }
+    dctx.restore();
+
+    if (this.effects.hasActiveEffects()) {
+      dctx.save();
+      dctx.imageSmoothingEnabled = false;
+      dctx.scale(sx, sy);
+      this.effects.drawScreenSpace(dctx, rotated, now);
+      dctx.restore();
+    }
   }
 
   resizeToContainer(scalePreset = 0) {
@@ -182,17 +280,14 @@ export class CanvasRenderer {
     this._blit(s.B1, 3, 3);
     this._blit(s.S4R7, 8, 67);
 
-    const dctx = this.displayCtx;
-    const dw = this.displayCanvas.width;
-    const dh = this.displayCanvas.height;
-    dctx.save();
-    dctx.imageSmoothingEnabled = false;
-    dctx.clearRect(0, 0, dw, dh);
-    if (isRotatedView(state)) {
-      dctx.translate(dw, dh);
-      dctx.rotate(Math.PI);
+    this._lastState = state;
+    const now = performance.now();
+    if (this.effects.hasActiveEffects()) {
+      this.effects.update(now);
     }
-    dctx.drawImage(this.buffer, 0, 0, BOARD_W, BOARD_H, 0, 0, dw, dh);
-    dctx.restore();
+    this._present(now);
+    if (this.effects.hasActiveEffects()) {
+      this._scheduleFxLoop();
+    }
   }
 }

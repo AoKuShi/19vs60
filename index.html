@@ -19,8 +19,11 @@
       <nav class="toolbar" aria-label="게임 컨트롤">
         <button type="button" id="btn-rules" class="tool-btn">📖 게임룰</button>
         <button type="button" id="btn-betting" class="tool-btn" hidden>🎲 배팅 OFF</button>
-        <button type="button" id="btn-speed" class="tool-btn" hidden>⚡ 속도 3</button>
-        <button type="button" id="btn-sound" class="tool-btn">🔊 소리</button>
+        <button type="button" id="btn-speed" class="tool-btn" hidden>⚡ 자동 속도</button>
+        <div id="sound-control" class="sound-control">
+          <button type="button" id="btn-sound" class="sound-toggle" aria-label="소리 음소거">🔊</button>
+          <input type="range" id="sound-volume" class="sound-slider" min="0" max="100" step="1" value="100" aria-label="음량 조절" />
+        </div>
         <button type="button" id="btn-terminal" class="tool-btn">📟 터미널</button>
         <button type="button" id="btn-save" class="tool-btn">💾 저장/설정</button>
         <button type="button" id="btn-fullscreen" class="tool-btn">⛶ 전체화면</button>

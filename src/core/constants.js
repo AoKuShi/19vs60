@@ -15,20 +15,25 @@ export const MAX_BONUS_FINITE = 90;
 export const MAX_BONUS_INFINITE = 999;
 export const MAX_TURNS = 9999;
 
-// AI level internal values (preserving exact original difficulty mapping)
-// Lv1 -> 0, Lv2 -> 4, Lv3 -> 1, Lv4 -> 2
+// AI level internal values:
+// Lv1 -> 0 (legacy Lv1: push <= 1/3/5, no reroll)
+// Lv2 -> 1 (former Lv3: push <= 2/4/6, with reroll)
+// Lv3 -> 2 (former Lv4: push <= 3/5/7, with reroll)
+// Lv4 -> 5 (Exact5D-ProbAI: exact 5D MDP fixed-point + intra-turn Bellman DP)
+export const AI_LV_PROB = 5;
+
 export const AI_LV_MAP = {
   1: 0,
-  2: 4,
-  3: 1,
-  4: 2,
+  2: 1,
+  3: 2,
+  4: AI_LV_PROB,
 };
 
 export function aiLvToRank(aiLv) {
   if (aiLv === 0) return 1;
-  if (aiLv === 4) return 2;
-  if (aiLv === 1) return 3;
-  return 4; // aiLv === 2
+  if (aiLv === 1) return 2;
+  if (aiLv === 2) return 3;
+  return 4; // AI_LV_PROB (5)
 }
 
 // Undo remaining stacks before hitting X0 (ones digit -> stacks remaining)
