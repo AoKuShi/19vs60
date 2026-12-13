@@ -1,7 +1,39 @@
-import { BOARD_W, BOARD_H, RECT, getGlyph } from '../core/constants.js';
+import { BOARD_W, BOARD_H, RECT, GOAL_19, GOAL_60, getGlyph } from '../core/constants.js';
 import { splitScoreDigits, isRotatedView } from '../core/state.js';
 import { buildAtlasCanvas } from './atlasData.js';
 import { EffectsManager } from './effectsManager.js';
+
+function computeWinReadyInfo(state) {
+  if (!state || !state.inPlay || state.gameEnded || !state.canOperate || !(state.Qn0 > 0)) {
+    return null;
+  }
+  let turnIs19 = null;
+  if (state.slots?.S0N2 === RECT.GR) turnIs19 = true;
+  else if (state.slots?.S0N1 === RECT.GR) turnIs19 = false;
+  else return null;
+
+  const goal = turnIs19 ? GOAL_19 : GOAL_60;
+  const minusWins = Boolean(state.enabled?.C3 && state.Q - state.Qn0 === goal);
+  const plusWins = Boolean(state.enabled?.C4 && state.Q + state.Qn0 === goal);
+  if (!minusWins && !plusWins) return null;
+
+  let isMatchWin = Boolean(state.infiniteMode);
+  if (!isMatchWin) {
+    const mult = state.slots?.S3R7 === RECT.R7A2 ? 2 : 1;
+    const effPot = (state.bonusN || 1) * mult * 10;
+    const limit = Math.min(1000, (state.targetC || 3) * 100);
+    const myScore = turnIs19 ? (state.score19 || 0) : (state.score60 || 0);
+    isMatchWin = myScore + effPot >= limit;
+  }
+
+  return {
+    side: turnIs19 ? '19' : '60',
+    dir: minusWins ? 'minus' : 'plus',
+    Q: state.Q,
+    goal,
+    isMatchWin,
+  };
+}
 
 export class CanvasRenderer {
   constructor(displayCanvas) {
@@ -281,6 +313,7 @@ export class CanvasRenderer {
     this._blit(s.S4R7, 8, 67);
 
     this._lastState = state;
+    this.effects.setWinReady(computeWinReadyInfo(state));
     const now = performance.now();
     if (this.effects.hasActiveEffects()) {
       this.effects.update(now);
@@ -288,6 +321,8 @@ export class CanvasRenderer {
     this._present(now);
     if (this.effects.hasActiveEffects()) {
       this._scheduleFxLoop();
+    } else {
+      this._stopFxLoop();
     }
   }
 }

@@ -98,6 +98,14 @@ export class GameEngine {
     return triggered;
   }
 
+  _isCurrentRollWinning() {
+    const s = this.state;
+    if (!s || !s.inPlay || !s.canOperate || !(s.Qn0 > 0)) return false;
+    const turnIs19 = s.slots?.S0N2 === RECT.GR;
+    const myGoal = turnIs19 ? GOAL_19 : GOAL_60;
+    return s.Q - s.Qn0 === myGoal || s.Q + s.Qn0 === myGoal;
+  }
+
   _evaluateVolatilityEffects(eventKind, prevLevel) {
     const s = this.state;
     if (!s || !s.inPlay || this.isMaxSpeedMode()) return;
@@ -107,17 +115,17 @@ export class GameEngine {
     const turnIs19 = s.slots?.S0N2 === RECT.GR;
     const activeSide = turnIs19 ? '19' : '60';
     const activeTeam = this._getTeamForSide(activeSide);
+    const myGoal = turnIs19 ? GOAL_19 : GOAL_60;
 
-    // 1) Immediate kill-shot currently available on the die
-    if (
-      snap.killShotOnDie &&
-      (snap.matchKillShotOnDie || snap.leverage >= 0.22 || (s.bonusN || 1) >= 3 || snap.isInf)
-    ) {
-      const key = `${s.turnCount}:${s.Q}:${s.Qn0}`;
+    // 1) Immediate winning move currently available on the die (always highlighted regardless of bonusN!)
+    if (snap.killShotOnDie && eventKind !== 'd20_20') {
+      const dir = s.Q - s.Qn0 === myGoal ? 'minus' : 'plus';
+      const key = `${s.turnCount}:${s.Q}:${s.Qn0}:${dir}`;
       if (key !== this._lastKillShotKey) {
         this._lastKillShotKey = key;
         this.emitEffect('kill_shot', {
           Q: s.Q,
+          dir,
           targetSide: activeSide,
           team: activeTeam,
           isMatchPoint: snap.matchKillShotOnDie,
@@ -127,14 +135,17 @@ export class GameEngine {
       }
     }
 
-    // 2) Dramatic ExactMatch-V2 win-probability volatility swing
-    if (eventKind === 'roll' || eventKind === 'operate') {
+    // 2) Dramatic ExactMatch-V2 win-probability volatility swing:
+    //    Only fire on committed board moves ('operate', excluding Q=40 which has its own bonus VFX)
+    //    or locked dice rolls (2nd-roll locked diff or d20 — NEVER on a 1st roll where reroll/promotion is open).
+    const isCommittedOperate = eventKind === 'operate' && s.Q !== BONUS_Q;
+    const isLockedRoll = eventKind === 'roll' && !s.diceSecondRoll && s.canOperate && s.Qn0 > 0;
+    if (isCommittedOperate || isLockedRoll) {
       const majorW = snap.deltaW >= 0.09;
       const majorLeveragedP =
         snap.deltaP >= 0.32 && (snap.leverage >= 0.35 || snap.isNearMP || snap.isMatchPoint || snap.isInf);
-      const suddenClutch = prevLevel === 'calm' && snap.level === 'clutch';
 
-      if (majorW || majorLeveragedP || suddenClutch) {
+      if (majorW || majorLeveragedP) {
         const favor19 = snap.signedDeltaW !== 0 ? snap.signedDeltaW > 0 : snap.signedDeltaP >= 0;
         const favorTeam = this._getTeamForSide(favor19 ? '19' : '60');
         this.emitEffect('prob_swing', {
@@ -1280,8 +1291,7 @@ export class GameEngine {
       this._updateUndoFrame();
       if (s.enabled.C6) {
         this.emitEffect('die_promote', { fromDie: 4, toDie: 8 });
-      }
-      if (val === 4) {
+      } else if (val === 4 && !this._isCurrentRollWinning()) {
         this.emitEffect('high_roll', { dieType: 4, val });
       }
       if (!isAI) {
@@ -1356,8 +1366,7 @@ export class GameEngine {
       this._updateUndoFrame();
       if (s.enabled.C7) {
         this.emitEffect('die_promote', { fromDie: 8, toDie: 12 });
-      }
-      if (val >= 7) {
+      } else if (val >= 7 && !this._isCurrentRollWinning()) {
         this.emitEffect('high_roll', { dieType: 8, val });
       }
       if (!isAI) {
@@ -1454,8 +1463,7 @@ export class GameEngine {
       this._updateUndoFrame();
       if (s.enabled.C8) {
         this.emitEffect('die_promote', { fromDie: 12, toDie: 20 });
-      }
-      if (val >= 11) {
+      } else if (val >= 11 && !this._isCurrentRollWinning()) {
         this.emitEffect('high_roll', { dieType: 12, val });
       }
       if (!isAI) {
@@ -1509,7 +1517,11 @@ export class GameEngine {
           this.emitEffect('bonus_d20_10', { val: 10 });
         }
       } else if (val >= 17) {
-        this.emitEffect('high_roll', { dieType: 20, val });
+        const turnIs19 = s.slots?.S0N2 === RECT.GR;
+        const myGoal = turnIs19 ? GOAL_19 : GOAL_60;
+        if (s.Q - val !== myGoal && s.Q + val !== myGoal) {
+          this.emitEffect('high_roll', { dieType: 20, val });
+        }
       }
 
       s.dice.d20.o1 = val;
@@ -1622,6 +1634,7 @@ export class GameEngine {
     };
 
     this.restoreUndoSnapshot();
+    this._lastKillShotKey = '';
     this.emitEffect('undo', { side: '60' });
   }
 
@@ -1648,6 +1661,7 @@ export class GameEngine {
     };
 
     this.restoreUndoSnapshot();
+    this._lastKillShotKey = '';
     this.emitEffect('undo', { side: '19' });
   }
 
@@ -1736,6 +1750,7 @@ export class GameEngine {
       s.bcLocked = false;
       s.bcTriggered = false;
       s.turnCount += 1;
+      this._lastKillShotKey = '';
 
       s.enabled = {
         C0: false, C1: false, C2: true, C3: false, C4: false,

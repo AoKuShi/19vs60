@@ -240,11 +240,21 @@ export class SpeedController {
 
     const baseP19 = this._readP19(tbl, turnIdx, q, u19, u60);
 
-    // Instantaneous post-roll win probability only when a die value (Qn0) is pending operation
+    // Instantaneous post-roll win probability only when a die value (Qn0) is pending operation.
+    // On 1st roll (diceSecondRoll=true), player still holds the option to reroll/promote, so a
+    // mediocre roll cannot tank win probability below the reroll option (preventing false |ΔW| spikes).
     const hasPendingRoll = !isPostMove && state.canOperate && state.Qn0 > 0;
     let curP19 = baseP19;
     if (hasPendingRoll) {
-      curP19 = this._computeBestOutcomeP19(tbl, evalTurnIs19, q, state.Qn0, u19, u60, baseP19);
+      const opP19 = this._computeBestOutcomeP19(tbl, evalTurnIs19, q, state.Qn0, u19, u60, baseP19);
+      if (state.diceSecondRoll) {
+        const optionFloor = baseP19 * 0.90 + opP19 * 0.10;
+        curP19 = evalTurnIs19
+          ? (opP19 >= optionFloor ? opP19 : optionFloor)
+          : (opP19 <= optionFloor ? opP19 : optionFloor);
+      } else {
+        curP19 = opP19;
+      }
     }
 
     // True ExactMatch-V2 match stake, leverage (A - B), and match win probability W19

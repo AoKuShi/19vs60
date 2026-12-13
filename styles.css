@@ -405,11 +405,40 @@ body {
   animation: fx-clutch-pulse 1.15s ease-in-out infinite;
 }
 
+#game-canvas.is-win-ready {
+  box-shadow:
+    0 10px 36px rgba(0, 0, 0, 0.76),
+    0 0 0 2px rgba(64, 255, 136, 0.92),
+    0 0 26px rgba(64, 255, 136, 0.36);
+}
+
+#game-canvas.is-win-ready-mp {
+  box-shadow:
+    0 10px 36px rgba(0, 0, 0, 0.76),
+    0 0 0 2px rgba(255, 212, 82, 0.96),
+    0 0 32px rgba(64, 255, 136, 0.42);
+}
+
 #game-canvas.fx-flare-gold {
   box-shadow:
     0 10px 36px rgba(0, 0, 0, 0.75),
     0 0 0 2px rgba(255, 212, 82, 0.96),
     0 0 28px rgba(255, 212, 82, 0.45);
+}
+
+#game-canvas.fx-flare-jackpot {
+  box-shadow:
+    0 10px 36px rgba(0, 0, 0, 0.78),
+    0 0 0 3px rgba(255, 243, 168, 0.98),
+    0 0 42px rgba(255, 212, 82, 0.68),
+    0 0 70px rgba(255, 158, 44, 0.34);
+}
+
+#game-canvas.fx-flare-winready {
+  box-shadow:
+    0 10px 36px rgba(0, 0, 0, 0.76),
+    0 0 0 2px rgba(64, 255, 136, 0.96),
+    0 0 32px rgba(64, 255, 136, 0.5);
 }
 
 #game-canvas.fx-flare-red {

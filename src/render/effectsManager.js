@@ -18,8 +18,8 @@ export const EFFECT_CATALOG = Object.freeze({
   prob_swing: { tier: 3, label: 'Win-Prob Swing', durationMs: 500, shake: 2 },
   kill_shot: { tier: 3, label: 'Kill-Shot Threat', durationMs: 540, shake: 2 },
 
-  d20_20_roll: { tier: 4, label: 'd20=20 Jackpot', durationMs: 760, shake: 3 },
-  d20_20_double: { tier: 4, label: 'Pot x2 Surge', durationMs: 680, shake: 2 },
+  d20_20_roll: { tier: 4, label: 'd20=20 Jackpot', durationMs: 920, shake: 3 },
+  d20_20_double: { tier: 4, label: 'Pot x2 Surge', durationMs: 820, shake: 3 },
   round_win: { tier: 4, label: 'Round Victory', durationMs: 800, shake: 3 },
 
   match_win: { tier: 5, label: 'Match Victory', durationMs: 1300, shake: 3 },
@@ -54,6 +54,8 @@ const PALETTES = {
   cyan: ['#58d8ff', '#a58bff', '#e8f4ff'],
   crimson: ['#ff3b5c', '#ffd452', '#ff8a7a', '#ffffff'],
   twins: ['#ff4848', '#4878ff', '#ffd452', '#ffffff'],
+  winReady: ['#40ff88', '#a8ffd0', '#ffd452', '#ffffff'],
+  jackpot: ['#ffffff', '#fff3a8', '#ffd452', '#ff9e2c'],
 };
 
 // Crisp 3x5 pixel bitmap glyphs for micro callouts
@@ -74,11 +76,13 @@ const MINI_FONT = {
   '!': ['010', '010', '010', '000', '010'],
   'B': ['110', '101', '110', '101', '110'],
   'C': ['111', '100', '100', '100', '111'],
+  'G': ['111', '100', '101', '101', '111'],
   'I': ['111', '010', '010', '010', '111'],
   'K': ['101', '101', '110', '101', '101'],
   'L': ['100', '100', '100', '100', '111'],
   'M': ['101', '111', '101', '101', '101'],
   'N': ['111', '101', '101', '101', '101'],
+  'O': ['111', '101', '101', '101', '111'],
   'P': ['111', '101', '111', '100', '100'],
   'S': ['111', '100', '111', '001', '111'],
   'T': ['111', '010', '010', '010', '010'],
@@ -125,11 +129,13 @@ export class EffectsManager {
     this.beams = [];
     this.callouts = [];
     this.rimFlashes = [];
+    this.rays = [];
     this.delayedSpawns = [];
 
     this.suppressed = false; // True in max-speed mode
     this.ambientTension = 'calm'; // 'calm' | 'focus' | 'clutch'
     this.inPlay = false;
+    this.winReady = null; // { side: '19'|'60', dir: 'minus'|'plus', Q, goal, isMatchWin } | null
 
     this._lastNow = 0;
     this._lastSwingAt = -9999;
@@ -158,6 +164,14 @@ export class EffectsManager {
     this.inPlay = Boolean(inPlay);
   }
 
+  setWinReady(winReadyInfo) {
+    this.winReady = this.suppressed ? null : (winReadyInfo || null);
+    if (this.canvasEl) {
+      this.canvasEl.classList.toggle('is-win-ready', Boolean(this.winReady));
+      this.canvasEl.classList.toggle('is-win-ready-mp', Boolean(this.winReady?.isMatchWin));
+    }
+  }
+
   clear() {
     this.particles.length = 0;
     this.rings.length = 0;
@@ -165,7 +179,9 @@ export class EffectsManager {
     this.beams.length = 0;
     this.callouts.length = 0;
     this.rimFlashes.length = 0;
+    this.rays.length = 0;
     this.delayedSpawns.length = 0;
+    this.winReady = null;
     this._clearCanvasClasses();
   }
 
@@ -176,9 +192,13 @@ export class EffectsManager {
       'fx-shake-2',
       'fx-shake-3',
       'fx-flare-gold',
+      'fx-flare-jackpot',
+      'fx-flare-winready',
       'fx-flare-red',
       'fx-flare-blue',
-      'fx-flare-crimson'
+      'fx-flare-crimson',
+      'is-win-ready',
+      'is-win-ready-mp'
     );
   }
 
@@ -191,7 +211,9 @@ export class EffectsManager {
       this.beams.length > 0 ||
       this.callouts.length > 0 ||
       this.rimFlashes.length > 0 ||
-      this.delayedSpawns.length > 0
+      this.rays.length > 0 ||
+      this.delayedSpawns.length > 0 ||
+      this.winReady !== null
     ) {
       return true;
     }
@@ -218,19 +240,37 @@ export class EffectsManager {
   _triggerFrameFlare(tone, durationMs = 420) {
     if (!this.canvasEl) return;
     const cls =
-      tone === 'red'
-        ? 'fx-flare-red'
-        : tone === 'blue'
-          ? 'fx-flare-blue'
-          : tone === 'crimson'
-            ? 'fx-flare-crimson'
-            : 'fx-flare-gold';
-    this.canvasEl.classList.remove('fx-flare-gold', 'fx-flare-red', 'fx-flare-blue', 'fx-flare-crimson');
+      tone === 'jackpot'
+        ? 'fx-flare-jackpot'
+        : tone === 'winready'
+          ? 'fx-flare-winready'
+          : tone === 'red'
+            ? 'fx-flare-red'
+            : tone === 'blue'
+              ? 'fx-flare-blue'
+              : tone === 'crimson'
+                ? 'fx-flare-crimson'
+                : 'fx-flare-gold';
+    this.canvasEl.classList.remove(
+      'fx-flare-gold',
+      'fx-flare-jackpot',
+      'fx-flare-winready',
+      'fx-flare-red',
+      'fx-flare-blue',
+      'fx-flare-crimson'
+    );
     void this.canvasEl.offsetWidth;
     this.canvasEl.classList.add(cls);
     if (this._flashClassTimer) clearTimeout(this._flashClassTimer);
     this._flashClassTimer = setTimeout(() => {
-      this.canvasEl?.classList.remove('fx-flare-gold', 'fx-flare-red', 'fx-flare-blue', 'fx-flare-crimson');
+      this.canvasEl?.classList.remove(
+        'fx-flare-gold',
+        'fx-flare-jackpot',
+        'fx-flare-winready',
+        'fx-flare-red',
+        'fx-flare-blue',
+        'fx-flare-crimson'
+      );
     }, durationMs);
   }
 
@@ -314,6 +354,18 @@ export class EffectsManager {
     this.rimFlashes.push({
       color,
       thickness,
+      born: performance.now(),
+      life: lifeMs,
+    });
+  }
+
+  _spawnStarRays(cx, cy, maxLen, color, lifeMs = 420, diagonal = true) {
+    this.rays.push({
+      cx,
+      cy,
+      maxLen,
+      color,
+      diagonal,
       born: performance.now(),
       life: lifeMs,
     });
@@ -472,17 +524,30 @@ export class EffectsManager {
 
       case 'kill_shot': {
         const qa = getQAnchor(payload.Q);
-        const goalA = payload.targetSide === '19' ? ANCHORS.goal19 : ANCHORS.goal60;
-        const pal = teamPalette(payload.team);
-        const accent = payload.isMatchPoint ? '#ffd452' : pal[0];
-        this._spawnRing(qa.x, qa.y, 3, 15, accent, 480, 'diamond');
-        this._spawnRing(goalA.x, goalA.y, 3, 14, pal[0], 500, 'oct');
-        this._spawnBeam(qa.x, qa.y, goalA.x, goalA.y, accent, 320);
-        this._spawnBurst(goalA.x, goalA.y, 14, pal, { minSpeed: 12, maxSpeed: 34, lifeMs: 460, size: 2, gravity: 10 });
-        this._spawnRimFlash(accent, 440, 1);
-        this._spawnCallout(goalA.x + 10, goalA.y, payload.isMatchPoint ? 'MP!' : 'KILL!', accent, 560, 7);
-        this._triggerShake(payload.isMatchPoint ? 2 : 1);
-        this._triggerFrameFlare(payload.isMatchPoint ? 'gold' : payload.team === 'R' ? 'red' : 'blue', 400);
+        const targetSide = payload.targetSide === '60' ? '60' : '19';
+        const goalA = targetSide === '19' ? ANCHORS.goal19 : ANCHORS.goal60;
+        const winBtn = payload.dir === 'plus' ? ANCHORS.btnPlus : ANCHORS.btnMinus;
+        const isMP = Boolean(payload.isMatchPoint);
+        const primary = isMP ? '#ffd452' : '#40ff88';
+        const secondary = isMP ? '#40ff88' : '#ffd452';
+        this._spawnStarRays(goalA.x, goalA.y, 13, primary, 420, false);
+        this._spawnRing(qa.x, qa.y, 2, 13, primary, 460, 'diamond');
+        this._spawnRing(goalA.x, goalA.y, 2, 16, primary, 520, 'oct');
+        this._spawnBeam(qa.x, qa.y, goalA.x, goalA.y, primary, 300);
+        this._spawnBeam(qa.x, qa.y, winBtn.x, winBtn.y, secondary, 340);
+        this._spawnBoxFlash(winBtn.rx, winBtn.ry, winBtn.rw, winBtn.rh, primary, 520, 0.28);
+        this._spawnBurst(goalA.x, goalA.y, 16, PALETTES.winReady, {
+          minSpeed: 12,
+          maxSpeed: 34,
+          lifeMs: 480,
+          size: 2,
+          gravity: 8,
+        });
+        this._spawnRimFlash(primary, 460, isMP ? 2 : 1);
+        this._spawnCallout(goalA.x + 12, goalA.y, isMP ? 'MP!' : `${targetSide}!`, primary, 660, 8);
+        this._spawnCallout(winBtn.x, winBtn.y - 10, 'GO!', '#ffffff', 580, 6);
+        this._triggerShake(isMP ? 2 : 1);
+        this._triggerFrameFlare(isMP ? 'gold' : 'winready', 480);
         break;
       }
 
@@ -490,27 +555,73 @@ export class EffectsManager {
       case 'd20_20_roll': {
         const d20 = ANCHORS.d20;
         const bp = ANCHORS.bonusPot;
-        this._spawnBoxFlash(d20.rx, d20.ry, d20.rw, d20.rh, '#ffffff', 520, 0.32);
-        this._spawnRing(d20.x, d20.y, 3, 28, '#ffd452', 640, 'oct');
-        this._spawnRing(d20.x, d20.y, 2, 18, '#ffffff', 460, 'diamond');
-        this._spawnBurst(d20.x, d20.y, 24, PALETTES.gold, { minSpeed: 18, maxSpeed: 54, lifeMs: 620, size: 2, gravity: 20 });
-        this._spawnBeam(d20.x, d20.y, bp.x, bp.y, '#ffd452', 360);
-        this._spawnRimFlash('#ffd452', 600, 2);
-        this._spawnCallout(d20.x, d20.y - 8, '20!', '#fff0a8', 720, 10);
+        this._spawnBoxFlash(d20.rx, d20.ry, d20.rw, d20.rh, '#ffffff', 660, 0.42);
+        this._spawnStarRays(d20.x, d20.y, 22, '#ffffff', 520, true);
+        this._spawnRing(d20.x, d20.y, 2, 20, '#ffffff', 500, 'diamond');
+        this._spawnRing(d20.x, d20.y, 3, 32, '#ffd452', 720, 'oct');
+        this._spawnBurst(d20.x, d20.y, 26, PALETTES.jackpot, {
+          minSpeed: 20,
+          maxSpeed: 62,
+          lifeMs: 700,
+          size: 2,
+          gravity: 18,
+        });
+        this._spawnBeam(d20.x, d20.y, bp.x, bp.y, '#ffffff', 340);
+        this._spawnBeam(d20.x - 6, d20.y + 3, bp.x, bp.y, '#ffd452', 420);
+        this._spawnRimFlash('#ffd452', 720, 2);
+        this._spawnCallout(d20.x, d20.y - 9, '20!', '#fff3a8', 880, 11);
         this._triggerShake(3);
-        this._triggerFrameFlare('gold', 620);
+        this._triggerFrameFlare('jackpot', 780);
+
+        // Staggered jackpot aftershock wave
+        this.delayedSpawns.push({
+          at: now + 120,
+          fn: () => {
+            this._spawnRing(d20.x, d20.y, 4, 42, '#ff9e2c', 620, 'oct');
+            this._spawnStarRays(d20.x, d20.y, 18, '#ffd452', 400, true);
+            this._spawnBurst(d20.x, d20.y, 16, PALETTES.gold, {
+              minSpeed: 16,
+              maxSpeed: 48,
+              lifeMs: 560,
+              size: 2,
+              gravity: 22,
+            });
+            this._spawnRimFlash('#ffffff', 320, 1);
+          },
+        });
         break;
       }
 
       case 'd20_20_double': {
         const bp = ANCHORS.bonusPot;
-        this._spawnBoxFlash(bp.rx, bp.ry, bp.rw, bp.rh, '#ffffff', 520, 0.34);
-        this._spawnRing(bp.x, bp.y, 2, 24, '#ffd452', 580, 'oct');
-        this._spawnBurst(bp.x, bp.y, 20, PALETTES.gold, { minSpeed: 16, maxSpeed: 48, lifeMs: 560, size: 2, gravity: 22 });
-        this._spawnRimFlash('#fff0a8', 480, 1);
-        this._spawnCallout(bp.x - 10, bp.y + 8, 'x2!', '#ffd452', 660, 9);
-        this._triggerShake(2);
-        this._triggerFrameFlare('gold', 520);
+        this._spawnBoxFlash(bp.rx, bp.ry, bp.rw, bp.rh, '#ffffff', 640, 0.44);
+        this._spawnStarRays(bp.x, bp.y, 18, '#fff3a8', 480, true);
+        this._spawnRing(bp.x, bp.y, 2, 16, '#ffffff', 440, 'diamond');
+        this._spawnRing(bp.x, bp.y, 3, 28, '#ffd452', 660, 'oct');
+        this._spawnBurst(bp.x, bp.y, 28, PALETTES.jackpot, {
+          minSpeed: 18,
+          maxSpeed: 56,
+          lifeMs: 660,
+          size: 2,
+          gravity: 26,
+        });
+        this._spawnRimFlash('#ffd452', 620, 2);
+        this._spawnCallout(bp.x - 10, bp.y + 8, 'x2!', '#fff3a8', 820, 10);
+        this._triggerShake(3);
+        this._triggerFrameFlare('jackpot', 680);
+
+        this.delayedSpawns.push({
+          at: now + 150,
+          fn: () => {
+            this._spawnBurst(bp.x, bp.y + 4, 12, PALETTES.gold, {
+              minSpeed: 12,
+              maxSpeed: 38,
+              lifeMs: 500,
+              size: 2,
+              gravity: 28,
+            });
+          },
+        });
         break;
       }
 
@@ -640,6 +751,7 @@ export class EffectsManager {
     prune(this.beams);
     prune(this.callouts);
     prune(this.rimFlashes);
+    prune(this.rays);
 
     if (!this.hasActiveEffects()) {
       this._lastNow = 0;
@@ -652,6 +764,66 @@ export class EffectsManager {
    */
   drawBoardSpace(ctx, now = performance.now()) {
     if (this.suppressed) return;
+
+    // 0) Persistent Live Winning-Move Beacon (unmistakable emerald-gold indicator while a winning -/+ move is ready!)
+    if (this.winReady) {
+      const wr = this.winReady;
+      const reduced = this._prefersReducedMotion();
+      const speed = wr.isMatchWin ? 0.013 : 0.009;
+      const pulse = reduced ? 0.85 : 0.52 + 0.48 * (0.5 + 0.5 * Math.sin(now * speed));
+      const primary = wr.isMatchWin ? '#ffd452' : '#40ff88';
+      const accent = wr.isMatchWin ? '#40ff88' : '#ffd452';
+      const btn = wr.dir === 'plus' ? ANCHORS.btnPlus : ANCHORS.btnMinus;
+      const goalY = wr.goal + 14;
+      const qY = clamp(wr.Q, 0, 70) + 14;
+
+      ctx.save();
+      // a) Pulsing emerald/gold frame + white corner pips on the exact winning (- or +) button
+      ctx.fillStyle = primary;
+      ctx.globalAlpha = 0.14 * pulse;
+      ctx.fillRect(btn.rx, btn.ry, btn.rw, btn.rh);
+      ctx.globalAlpha = pulse;
+      ctx.fillRect(btn.rx, btn.ry, btn.rw, 1);
+      ctx.fillRect(btn.rx, btn.ry + btn.rh - 1, btn.rw, 1);
+      ctx.fillRect(btn.rx, btn.ry, 1, btn.rh);
+      ctx.fillRect(btn.rx + btn.rw - 1, btn.ry, 1, btn.rh);
+      // Crisp white 3px L-corners on the winning button for instant pop
+      ctx.fillStyle = '#ffffff';
+      ctx.globalAlpha = 0.65 + 0.35 * pulse;
+      ctx.fillRect(btn.rx, btn.ry, 3, 1);
+      ctx.fillRect(btn.rx, btn.ry, 1, 3);
+      ctx.fillRect(btn.rx + btn.rw - 3, btn.ry, 3, 1);
+      ctx.fillRect(btn.rx + btn.rw - 1, btn.ry, 1, 3);
+      ctx.fillRect(btn.rx, btn.ry + btn.rh - 1, 3, 1);
+      ctx.fillRect(btn.rx, btn.ry + btn.rh - 3, 1, 3);
+      ctx.fillRect(btn.rx + btn.rw - 3, btn.ry + btn.rh - 1, 3, 1);
+      ctx.fillRect(btn.rx + btn.rw - 1, btn.ry + btn.rh - 3, 1, 3);
+
+      // b) Animated marching dotted sightline from Q to Goal (19 or 60) along the track
+      const dirStep = goalY >= qY ? 1 : -1;
+      const dist = Math.abs(goalY - qY);
+      const phase = reduced ? 0 : Math.floor(now / 70) % 3;
+      ctx.fillStyle = accent;
+      ctx.globalAlpha = 0.85 * pulse;
+      for (let d = 2; d < dist; d++) {
+        if ((d - phase + 300) % 3 === 0) {
+          ctx.fillRect(34, qY + dirStep * d, 1, 1);
+        }
+      }
+
+      // c) Pulsing Goal-line crosshair & horizontal sightline at exact 19 or 60 mark
+      ctx.fillStyle = primary;
+      ctx.globalAlpha = pulse;
+      ctx.fillRect(22, goalY, 12, 1);
+      // Hollow 5x5 diamond target at (36, goalY)
+      ctx.fillRect(36, goalY - 2, 1, 1);
+      ctx.fillRect(36, goalY + 2, 1, 1);
+      ctx.fillRect(34, goalY, 1, 1);
+      ctx.fillRect(38, goalY, 1, 1);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(36, goalY, 1, 1);
+      ctx.restore();
+    }
 
     // 1) Box flashes (slot highlight)
     for (let i = 0; i < this.flashes.length; i++) {
@@ -750,7 +922,33 @@ export class EffectsManager {
       ctx.restore();
     }
 
-    // 5) Inner board rim flashes
+    // 5) Crisp pixel star-rays (d20=20 jackpot & kill-shot flares)
+    for (let i = 0; i < this.rays.length; i++) {
+      const ray = this.rays[i];
+      const t = clamp((now - ray.born) / ray.life, 0, 1);
+      const eased = 1 - Math.pow(1 - t, 2);
+      const len = Math.round(ray.maxLen * eased);
+      const cx = Math.round(ray.cx);
+      const cy = Math.round(ray.cy);
+      ctx.save();
+      ctx.fillStyle = ray.color;
+      ctx.globalAlpha = steppedAlpha(t);
+      // Horizontal & vertical cross rays
+      ctx.fillRect(cx - len, cy, len * 2 + 1, 1);
+      ctx.fillRect(cx, cy - len, 1, len * 2 + 1);
+      if (ray.diagonal) {
+        const dLen = Math.round(len * 0.65);
+        for (let k = 1; k <= dLen; k++) {
+          ctx.fillRect(cx + k, cy + k, 1, 1);
+          ctx.fillRect(cx - k, cy + k, 1, 1);
+          ctx.fillRect(cx + k, cy - k, 1, 1);
+          ctx.fillRect(cx - k, cy - k, 1, 1);
+        }
+      }
+      ctx.restore();
+    }
+
+    // 6) Inner board rim flashes
     for (let i = 0; i < this.rimFlashes.length; i++) {
       const rf = this.rimFlashes[i];
       const t = clamp((now - rf.born) / rf.life, 0, 1);
