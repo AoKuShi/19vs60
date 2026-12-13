@@ -106,20 +106,6 @@ export class CanvasRenderer {
     );
   }
 
-  _drawRightTurnArrow(dx, dy, team) {
-    const ctx = this.bctx;
-    const theme = TURN_POINTER_COLORS[team];
-    if (!theme) {
-      this._blit(RECT.GR, dx, dy);
-      return;
-    }
-    ctx.fillStyle = theme.fill;
-    // Exact 3x5 right-pointing arrow silhouette matching RECT.GR
-    ctx.fillRect(dx, dy, 1, 5);
-    ctx.fillRect(dx + 1, dy + 1, 1, 3);
-    ctx.fillRect(dx + 2, dy + 2, 1, 1);
-  }
-
   _drawGoalTicks(state) {
     const s = state?.slots;
     if (!s) return;
@@ -346,16 +332,8 @@ export class CanvasRenderer {
 
     this._blit(s.S5R2, 54, 87 - 20 * state.twinsBlueIdx);
 
-    if (s.S0N1 === RECT.GR && turnCtx?.side === '60') {
-      this._drawRightTurnArrow(6, 134, turnCtx.team);
-    } else {
-      this._blit(s.S0N1, 6, 134);
-    }
-    if (s.S0N2 === RECT.GR && turnCtx?.side === '19') {
-      this._drawRightTurnArrow(6, 113, turnCtx.team);
-    } else {
-      this._blit(s.S0N2, 6, 113);
-    }
+    this._blit(s.S0N1, 6, 134);
+    this._blit(s.S0N2, 6, 113);
 
     if (state.showScores) {
       const d60 = splitScoreDigits(state.score60);
