@@ -162,8 +162,9 @@ export class GameEngine {
 
   _notifyTensionIfChanged() {
     const level = this.getTensionLevel();
-    const inPlay = Boolean(this.state?.inPlay);
-    this.renderer?.setTensionAmbient?.(level, inPlay);
+    const s = this.state;
+    const activePlay = Boolean(s && s.inPlay && !s.gameEnded && !s.menuOpen);
+    this.renderer?.setTensionAmbient?.(activePlay ? level : 'calm', activePlay);
     if (level !== this._lastNotifiedTensionLevel) {
       this._lastNotifiedTensionLevel = level;
       this.hooks.onTensionChange?.(level, this.speedController.getTension());
@@ -353,6 +354,7 @@ export class GameEngine {
       S4R3: s.slots.S4R3,
       dice: structuredClone(s.dice),
       Qn0: s.Qn0,
+      canOperate: s.canOperate,
       diceSecondRoll: s.diceSecondRoll,
       lastDiceType: s.lastDiceType,
       enabled: {
@@ -380,6 +382,7 @@ export class GameEngine {
 
     s.dice = structuredClone(snap.dice);
     s.Qn0 = snap.Qn0;
+    s.canOperate = Boolean(snap.canOperate);
     s.diceSecondRoll = snap.diceSecondRoll;
     s.lastDiceType = snap.lastDiceType;
 
@@ -600,6 +603,8 @@ export class GameEngine {
       s.menuOpen = false;
       s.creditsOpen = false;
     }
+    this._notifyTensionIfChanged();
+    this.hooks.onStatusChange?.();
   }
 
   async actionC3(signal = null, isAI = false, { skipAbort = false } = {}) {
@@ -661,7 +666,9 @@ export class GameEngine {
         }
       }
 
+      this._lastKillShotKey = '';
       this.renderer?.clearEffects?.();
+      this._notifyTensionIfChanged();
       this.render();
       this.hooks.onStatusChange?.();
 
@@ -1275,6 +1282,7 @@ export class GameEngine {
           s.slots.S2R2 = RECT.R2B2;
           s.dice.d8.glyph = 10;
           s.enabled.C6 = true;
+          s.canOperate = false;
           s.Qn0 = 0;
         } else {
           const diff = s.dice.d4.o1 - val;
@@ -1350,6 +1358,7 @@ export class GameEngine {
           s.slots.S3R2 = RECT.R2B3;
           s.dice.d12.g0 = 10; s.dice.d12.g1 = 10; s.dice.d12.g2 = 10;
           s.enabled.C7 = true;
+          s.canOperate = false;
           s.Qn0 = 0;
         } else {
           const diff = s.dice.d8.o1 - val;
@@ -1441,6 +1450,7 @@ export class GameEngine {
           s.slots.S4R2 = RECT.R2B4;
           s.dice.d20.g0 = 10; s.dice.d20.g1 = 10; s.dice.d20.g2 = 10;
           s.enabled.C8 = true;
+          s.canOperate = false;
           s.Qn0 = 0;
         } else {
           const diff = s.dice.d12.o1 - val;
@@ -1527,6 +1537,8 @@ export class GameEngine {
       s.dice.d20.o1 = val;
       s.slots.S4R2 = RECT.R2A4;
       s.dice.d20.color = 'B';
+      s.slots.S3R3 = RECT.R3A1;
+      s.slots.S4R3 = RECT.R3A2;
       s.enabled.C3 = true;
       s.enabled.C4 = true;
       s.enabled.C8 = false;
@@ -1538,6 +1550,10 @@ export class GameEngine {
         const prevLock = s.inputLocked;
         s.inputLocked = true;
         await this.postActionUpdate(signal);
+        if (signal?.aborted || s.gameEnded) {
+          s.inputLocked = prevLock;
+          return;
+        }
 
         const savedS3R3 = s.slots.S3R3;
         const savedS4R3 = s.slots.S4R3;
@@ -1577,9 +1593,6 @@ export class GameEngine {
       } else if (!isAI) {
         this.getStepTs('roll');
       }
-
-      s.slots.S3R3 = RECT.R3A1;
-      s.slots.S4R3 = RECT.R3A2;
     }
 
     pushTwinsKeyDigit(s, this.saveManager.data, 4);

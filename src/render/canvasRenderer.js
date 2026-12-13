@@ -13,8 +13,16 @@ function computeWinReadyInfo(state) {
   else return null;
 
   const goal = turnIs19 ? GOAL_19 : GOAL_60;
-  const minusWins = Boolean(state.enabled?.C3 && state.Q - state.Qn0 === goal);
-  const plusWins = Boolean(state.enabled?.C4 && state.Q + state.Qn0 === goal);
+  const minusWins = Boolean(
+    state.enabled?.C3 &&
+    state.slots?.S3R3 === RECT.R3A1 &&
+    state.Q - state.Qn0 === goal
+  );
+  const plusWins = Boolean(
+    state.enabled?.C4 &&
+    state.slots?.S4R3 === RECT.R3A2 &&
+    state.Q + state.Qn0 === goal
+  );
   if (!minusWins && !plusWins) return null;
 
   let isMatchWin = Boolean(state.infiniteMode);
@@ -75,12 +83,18 @@ export class CanvasRenderer {
     if (suppressed) {
       this._stopFxLoop();
       if (this._lastState) this._present(performance.now());
+    } else if (this._lastState) {
+      this.effects.setWinReady(computeWinReadyInfo(this._lastState));
+      this._present(performance.now());
+      if (this.effects.needsAnimationLoop()) {
+        this._scheduleFxLoop();
+      }
     }
   }
 
   setTensionAmbient(level, inPlay) {
     this.effects.setAmbientState(level, inPlay);
-    if (this.effects.hasActiveEffects()) {
+    if (this.effects.needsAnimationLoop()) {
       this._scheduleFxLoop();
     } else if (this._lastState && this._rafId === null) {
       this._present(performance.now());
@@ -112,7 +126,7 @@ export class CanvasRenderer {
     if (!this._lastState) return;
     this.effects.update(now);
     this._present(now);
-    if (this.effects.hasActiveEffects()) {
+    if (this.effects.needsAnimationLoop()) {
       this._scheduleFxLoop();
     }
   }
@@ -315,11 +329,11 @@ export class CanvasRenderer {
     this._lastState = state;
     this.effects.setWinReady(computeWinReadyInfo(state));
     const now = performance.now();
-    if (this.effects.hasActiveEffects()) {
+    if (this.effects.hasVisualOverlay()) {
       this.effects.update(now);
     }
     this._present(now);
-    if (this.effects.hasActiveEffects()) {
+    if (this.effects.needsAnimationLoop()) {
       this._scheduleFxLoop();
     } else {
       this._stopFxLoop();

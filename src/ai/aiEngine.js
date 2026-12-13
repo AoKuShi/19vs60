@@ -276,6 +276,13 @@ export async function executeAiTurn(engine, signal) {
     }
   }
 
+  if (state.gameEnded) {
+    state.inputLocked = false;
+    state.aiTurnPending = false;
+    engine.render();
+    return;
+  }
+
   if (state.aiColor === 'B') engine.setAiSlot(2);
   else engine.setAiSlot(1);
 

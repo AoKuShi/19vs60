@@ -66,11 +66,12 @@ function bootstrap() {
 
   const applyTensionUI = (level) => {
     const isMax = engine.isMaxSpeedMode();
-    const inPlay = Boolean(engine.state?.inPlay);
-    btnSpeed.classList.toggle('is-tension-focus', !isMax && level === 'focus');
-    btnSpeed.classList.toggle('is-tension-clutch', !isMax && level === 'clutch');
-    canvas.classList.toggle('is-tension-focus', !isMax && inPlay && level === 'focus');
-    canvas.classList.toggle('is-tension-clutch', !isMax && inPlay && level === 'clutch');
+    const s = engine.state;
+    const activePlay = Boolean(s && s.inPlay && !s.gameEnded && !s.menuOpen);
+    btnSpeed.classList.toggle('is-tension-focus', !isMax && activePlay && level === 'focus');
+    btnSpeed.classList.toggle('is-tension-clutch', !isMax && activePlay && level === 'clutch');
+    canvas.classList.toggle('is-tension-focus', !isMax && activePlay && level === 'focus');
+    canvas.classList.toggle('is-tension-clutch', !isMax && activePlay && level === 'clutch');
   };
 
   const updateToolbar = () => {

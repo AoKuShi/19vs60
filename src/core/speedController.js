@@ -201,7 +201,7 @@ export class SpeedController {
    * and update the smoothed step delay for AUTO speed mode.
    */
   evaluate(state, eventKind = 'step') {
-    if (!state || !state.inPlay) {
+    if (!state || !state.inPlay || state.gameEnded) {
       // Non-gameplay screens use a crisp default pacing
       if (eventKind === 'round_win' || eventKind === 'round_swap' || eventKind === 'match_win') {
         const target = eventKind === 'match_win' ? 0.95 : eventKind === 'round_win' ? 0.85 : 0.65;

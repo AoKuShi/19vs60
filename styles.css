@@ -402,6 +402,9 @@ body {
     0 10px 36px rgba(0, 0, 0, 0.76),
     0 0 0 2px rgba(255, 108, 92, 0.92),
     0 0 24px rgba(255, 88, 72, 0.36);
+}
+
+#game-canvas.is-tension-clutch:not(.is-win-ready):not(.fx-flare-gold):not(.fx-flare-jackpot):not(.fx-flare-winready):not(.fx-flare-red):not(.fx-flare-blue):not(.fx-flare-crimson) {
   animation: fx-clutch-pulse 1.15s ease-in-out infinite;
 }
 
