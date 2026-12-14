@@ -9,50 +9,155 @@ export class BettingManager {
     return this.i18n ? this.i18n.t(key, vars) : fallback;
   }
 
-  resetMatch() {
+  resetMatch({ ensureMin = false } = {}) {
     this.currentPick = 'P';
     this.currentAmount = 0;
     this.redBets = [];
     this.blueBets = [];
     this.roundLogs = [];
     this.roundNumber = 0;
+    this.firstBetAmount = 0;
+    this.gameBetCap = 0;
+    this.gameBetSpent = 0;
+    this.autoPass = false;
+    if (ensureMin) {
+      this.ensureMinimumForNewGame();
+    }
+  }
+
+  isMatchInProgress() {
+    return (
+      this.firstBetAmount > 0 ||
+      this.gameBetSpent > 0 ||
+      this.roundNumber > 0 ||
+      this.redBets.length > 0 ||
+      this.blueBets.length > 0
+    );
+  }
+
+  isFirstRound() {
+    return !this.isMatchInProgress();
+  }
+
+  ensureMinimumForNewGame() {
+    const d = this.saveManager.data;
+    if (!this.isMatchInProgress() && d.bettingScore < 100) {
+      d.bettingScore = 100;
+      this.saveManager.save();
+      return true;
+    }
+    return false;
   }
 
   getScore() {
-    const d = this.saveManager.data;
-    if (d.bettingScore < 100 && this.roundNumber === 0 && this.redBets.length === 0 && this.blueBets.length === 0) {
-      d.bettingScore = 100;
-      this.saveManager.save();
-    }
-    return d.bettingScore;
+    this.ensureMinimumForNewGame();
+    return this.saveManager.data.bettingScore;
   }
 
   getRawScore() {
     return this.saveManager.data.bettingScore;
   }
 
+  getRemainingGameCap() {
+    if (this.isFirstRound()) {
+      return this.getRawScore();
+    }
+    return Math.max(0, this.gameBetCap - this.gameBetSpent);
+  }
+
+  getMaxBettable() {
+    const owned = Math.max(0, this.getRawScore());
+    if (this.isFirstRound()) {
+      return owned;
+    }
+    return Math.min(owned, this.getRemainingGameCap());
+  }
+
+  isAutoPassLocked() {
+    return !this.isFirstRound() && this.getMaxBettable() <= 0;
+  }
+
+  setAutoPass(enabled) {
+    if (this.isFirstRound()) {
+      this.autoPass = false;
+      return false;
+    }
+    if (this.getMaxBettable() <= 0) {
+      this.autoPass = true;
+      return true;
+    }
+    this.autoPass = Boolean(enabled);
+    return this.autoPass;
+  }
+
   placeBet(pick, amount) {
     const cleanPick = String(pick || 'P').trim().toUpperCase();
+    const firstRound = this.isFirstRound();
+
     if (cleanPick !== 'R' && cleanPick !== 'B') {
+      if (firstRound) {
+        return {
+          ok: false,
+          error: this._t(
+            'terminal.betErrFirstRequired',
+            null,
+            '첫 라운드에서는 넘기기할 수 없습니다. RED 또는 BLUE에 1점 이상 배팅하세요.'
+          ),
+        };
+      }
       this.currentPick = 'P';
       this.currentAmount = 0;
-      return { ok: true, pick: 'P', amount: 0 };
+      if (this.getMaxBettable() <= 0) {
+        this.autoPass = true;
+      }
+      return { ok: true, pick: 'P', amount: 0, maxBettable: this.getMaxBettable(), autoPass: this.autoPass };
     }
 
-    const score = this.getRawScore();
-    const bet = Math.floor(Number(amount));
-    if (!Number.isFinite(bet) || bet <= 0 || bet > score) {
+    const maxBet = this.getMaxBettable();
+    const rawNum = Number(amount);
+    const bet = Math.floor(rawNum);
+    if (maxBet <= 0) {
+      this.autoPass = true;
       return {
         ok: false,
-        error: this._t('terminal.betErrRange', { max: score.toLocaleString() }, `1 ~ ${score.toLocaleString()} 사이의 점수를 입력하세요.`),
+        error: this._t('terminal.betErrZeroCap', null, '남은 배팅 가능 금액이 0입니다.'),
       };
+    }
+    if (!Number.isFinite(rawNum) || String(amount).trim() === '' || bet <= 0 || bet > maxBet) {
+      return {
+        ok: false,
+        error: this._t('terminal.betErrRange', { max: maxBet.toLocaleString() }, `1 ~ ${maxBet.toLocaleString()} 사이의 점수를 입력하세요.`),
+      };
+    }
+
+    if (firstRound) {
+      this.firstBetAmount = bet;
+      this.gameBetCap = Math.min(Number.MAX_SAFE_INTEGER, bet * 10);
+      this.gameBetSpent = bet;
+    } else {
+      this.gameBetSpent += bet;
     }
 
     this.currentPick = cleanPick;
     this.currentAmount = bet;
-    this.saveManager.data.bettingScore -= bet;
+    this.saveManager.data.bettingScore = Math.max(0, this.saveManager.data.bettingScore - bet);
     this.saveManager.save();
-    return { ok: true, pick: cleanPick, amount: bet };
+
+    const nextMaxBet = this.getMaxBettable();
+    if (nextMaxBet <= 0) {
+      this.autoPass = true;
+    }
+
+    return {
+      ok: true,
+      pick: cleanPick,
+      amount: bet,
+      maxBettable: nextMaxBet,
+      remainingCap: this.getRemainingGameCap(),
+      gameBetCap: this.gameBetCap,
+      gameBetSpent: this.gameBetSpent,
+      autoPass: this.autoPass,
+    };
   }
 
   recordRound({ targetC, redScore, blueScore, isDoubleNext, winner = null }) {
@@ -103,7 +208,8 @@ export class BettingManager {
 
     const d = this.saveManager.data;
     const beforeScore = d.bettingScore;
-    let afterScore = beforeScore + totalGain;
+    const rawAfterScore = beforeScore + totalGain;
+    let afterScore = rawAfterScore;
     let wasResetTo100 = false;
     if (afterScore < 100) {
       afterScore = 100;
@@ -162,6 +268,7 @@ export class BettingManager {
       failLines,
       totalGain,
       beforeScore,
+      rawAfterScore,
       afterScore,
       wasResetTo100,
       newHighScore,

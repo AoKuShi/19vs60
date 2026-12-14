@@ -90,6 +90,33 @@ const MINI_FONT = {
   ' ': ['000', '000', '000', '000', '000'],
 };
 
+// Exact 7x5 pixel bitmaps of meter goal labels ('19' at x=17..23, y=30..34; '60' at x=17..23, y=71..75)
+// Verified 1:1 against RECT.BG in atlasData.js so yellow sparkle overlays match original digits with 0px drift.
+const METER_GOAL_LABEL_BITMAPS = Object.freeze({
+  19: {
+    x: 17,
+    y: 30,
+    rows: [
+      '.1..111',
+      '11..1.1',
+      '.1..111',
+      '.1....1',
+      '.1...11',
+    ],
+  },
+  60: {
+    x: 17,
+    y: 71,
+    rows: [
+      '11..111',
+      '1...1.1',
+      '111.1.1',
+      '1.1.1.1',
+      '111.111',
+    ],
+  },
+});
+
 function clamp(v, lo, hi) {
   return v < lo ? lo : v > hi ? hi : v;
 }
@@ -803,7 +830,6 @@ export class EffectsManager {
       const speed = wr.isMatchWin ? 0.013 : 0.009;
       const pulse = reduced ? 0.85 : 0.55 + 0.45 * (0.5 + 0.5 * Math.sin(now * speed));
       const primary = wr.isMatchWin ? '#ffd452' : '#40ff88';
-      const accent = wr.isMatchWin ? '#40ff88' : '#ffd452';
       const btn = wr.dir === 'plus' ? ANCHORS.btnPlus : ANCHORS.btnMinus;
       const goalY = wr.goal + 13; // Exact center of the 19/60 tick mark & GL arrow tip (Q+11+2)
       const qY = clamp(wr.Q, 0, 70) + 13;
@@ -830,28 +856,84 @@ export class EffectsManager {
       ctx.fillRect(btn.rx + btn.rw - 3, btn.ry + btn.rh - 1, 3, 1);
       ctx.fillRect(btn.rx + btn.rw - 1, btn.ry + btn.rh - 3, 1, 3);
 
-      // b) Animated marching dotted sightline right along the ruler (x=26) from Q to Goal (19 or 60)
+      // b) High-contrast golden sparkling path along the ruler (x=25..27) from Q to Goal (19 or 60).
+      //    Between qY and goalY (d=1..dist-1), x=25 & x=27 are pure black and x=24/x=28 stay clean 1px margins,
+      //    leaving the green Q bar (y=qY) and team-colored goal tick (y=goalY) completely untouched.
       const dirStep = goalY >= qY ? 1 : -1;
       const dist = Math.abs(goalY - qY);
-      const phase = reduced ? 0 : Math.floor(now / 70) % 3;
-      ctx.fillStyle = accent;
-      ctx.globalAlpha = 0.9 * pulse;
+      const pathPeriod = 4;
+      const pathPhase = reduced ? 0 : Math.floor(now / (wr.isMatchWin ? 50 : 62)) % pathPeriod;
       for (let d = 1; d < dist; d++) {
-        if ((d - phase + 300) % 3 === 0) {
-          ctx.fillRect(26, qY + dirStep * d, 1, 1);
+        const py = qY + dirStep * d;
+        const slot = (d - pathPhase + 400) % pathPeriod;
+        if (reduced) {
+          const isNode = d % 2 === 1;
+          ctx.fillStyle = isNode ? '#fff6a8' : '#ffc820';
+          ctx.globalAlpha = 0.96;
+          ctx.fillRect(26, py, 1, 1);
+          if (isNode) {
+            ctx.fillStyle = '#ffe438';
+            ctx.globalAlpha = 0.82;
+            ctx.fillRect(25, py, 1, 1);
+            ctx.fillRect(27, py, 1, 1);
+          }
+        } else if (slot === 0) {
+          // Bright 3px-wide sparkling crest racing toward the goal
+          ctx.fillStyle = '#ffffff';
+          ctx.globalAlpha = 1.0;
+          ctx.fillRect(26, py, 1, 1);
+          ctx.fillStyle = '#ffe438';
+          ctx.globalAlpha = 0.94;
+          ctx.fillRect(25, py, 1, 1);
+          ctx.fillRect(27, py, 1, 1);
+        } else if (slot === pathPeriod - 1) {
+          // Warm trailing sparkle glow right behind the advancing crest
+          ctx.fillStyle = '#fff498';
+          ctx.globalAlpha = 1.0;
+          ctx.fillRect(26, py, 1, 1);
+          ctx.fillStyle = '#ffbe18';
+          ctx.globalAlpha = 0.48;
+          ctx.fillRect(25, py, 1, 1);
+          ctx.fillRect(27, py, 1, 1);
+        } else {
+          // Luminous continuous golden spine replacing the faint gray ruler along the route
+          ctx.fillStyle = '#ffc820';
+          ctx.globalAlpha = 0.86 + 0.14 * pulse;
+          ctx.fillRect(26, py, 1, 1);
         }
       }
 
-      // c) Crisp hollow crosshair target centered vertically on exact goalY, cleanly right of the 8x7 turn pointer (x=29..36).
-      //    Keep the 19/60 goal tick at (x=25..27, goalY) permanently in its owning team's fixed color (no green/gold overwrite).
-      ctx.globalAlpha = pulse;
-      ctx.fillStyle = primary;
-      ctx.fillRect(41, goalY - 2, 1, 1);
-      ctx.fillRect(41, goalY + 2, 1, 1);
-      ctx.fillRect(39, goalY, 1, 1);
-      ctx.fillRect(43, goalY, 1, 1);
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(41, goalY, 1, 1);
+      // c) Sparkling yellow highlight directly on the meter's '19' or '60' number (replaces old crosshair).
+      //    Keep the 19/60 goal tick at (x=25..27, goalY) permanently in its owning team's fixed color.
+      const label = METER_GOAL_LABEL_BITMAPS[wr.goal];
+      if (label) {
+        const shimmer = reduced ? 0.5 : 0.5 + 0.5 * Math.sin(now * (wr.isMatchWin ? 0.017 : 0.013));
+        const baseColor = reduced
+          ? '#ffe438'
+          : shimmer >= 0.72
+            ? '#fff066'
+            : shimmer >= 0.28
+              ? '#ffe028'
+              : '#ffae12';
+        const glintStep = reduced ? -1 : Math.floor(now / (wr.isMatchWin ? 60 : 78)) % 11;
+
+        ctx.globalAlpha = 1.0;
+        for (let row = 0; row < label.rows.length; row++) {
+          const rowBits = label.rows[row];
+          for (let col = 0; col < rowBits.length; col++) {
+            if (rowBits[col] !== '1') continue;
+            const diag = col + row;
+            if (!reduced && diag === glintStep) {
+              ctx.fillStyle = '#ffffff';
+            } else if (!reduced && diag === glintStep - 1) {
+              ctx.fillStyle = '#fff8a8';
+            } else {
+              ctx.fillStyle = baseColor;
+            }
+            ctx.fillRect(label.x + col, label.y + row, 1, 1);
+          }
+        }
+      }
       ctx.restore();
     }
 

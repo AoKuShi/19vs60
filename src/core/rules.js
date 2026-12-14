@@ -616,7 +616,7 @@ export class GameEngine {
       if (!skipAbort) {
         this.abortAsync();
       }
-      this.betting.resetMatch();
+      this.betting.resetMatch({ ensureMin: true });
       this.speedController.resetMatch();
       const uiTs = this.isMaxSpeedMode() ? this.getStepTs('ui', { update: false }) : 120;
       const delaySig = skipAbort ? signal : null;
@@ -919,6 +919,7 @@ export class GameEngine {
 
     if (s.inSetup || s.x2State === 1 || s.x2State === 2) {
       if (this.cfg.bettingMode && s.bettingAwaitFirst && s.slots.S4R3 === RECT.R3E5 && s.slots.S1R3 === RECT.EMP) {
+        this.betting.resetMatch({ ensureMin: true });
         s.inputLocked = true;
         this.render();
         const accepted = await this.hooks.onRequestBet?.({

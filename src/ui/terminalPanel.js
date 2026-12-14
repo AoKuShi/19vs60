@@ -11,11 +11,12 @@ export class TerminalPanel {
 
     this._pendingResolver = null;
     this._pendingTimer = null;
+    this._isAutoPassing = false;
     this._isOpen = false;
     this._lastView = { kind: 'welcome', payload: null };
 
     closeBtnEl?.addEventListener('click', () => {
-      if (!this._pendingResolver) {
+      if (!this._pendingResolver || this._isAutoPassing) {
         this.setOpen(false);
       }
     });
@@ -38,8 +39,38 @@ export class TerminalPanel {
   }
 
   toggle() {
-    if (this._pendingResolver && this._isOpen) return;
+    if (this._pendingResolver && !this._isAutoPassing && this._isOpen) return;
     this.setOpen(!this._isOpen);
+  }
+
+  _isMaxSpeed() {
+    const d = this.saveManager?.data;
+    return Boolean(d && d.progressStage >= 5 && d.speedMode === 'max');
+  }
+
+  _renderAutoPassControl({ locked, onInstantSkip = null } = {}) {
+    this.controlsEl.innerHTML = '';
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `bet-btn bet-autopass is-active${locked ? ' is-locked' : ''}`;
+    btn.setAttribute('aria-pressed', 'true');
+    btn.dataset.autopassActive = locked ? 'locked' : 'manual';
+    btn.textContent = locked
+      ? this._t('terminal.betAutoPassActiveZero')
+      : this._t('terminal.betAutoPassActiveCancel');
+    btn.addEventListener('click', () => {
+      if (locked) {
+        onInstantSkip?.();
+        return;
+      }
+      this.betting.setAutoPass(false);
+      btn.classList.remove('is-active');
+      btn.setAttribute('aria-pressed', 'false');
+      btn.dataset.autopassActive = 'off';
+      btn.disabled = true;
+      btn.textContent = this._t('terminal.betAutoPassCancelled');
+    });
+    this.controlsEl.appendChild(btn);
   }
 
   cancelPending() {
@@ -47,16 +78,29 @@ export class TerminalPanel {
       clearTimeout(this._pendingTimer);
       this._pendingTimer = null;
     }
+    this._isAutoPassing = false;
     if (this._pendingResolver) {
       const res = this._pendingResolver;
       this._pendingResolver = null;
       this.controlsEl.innerHTML = '';
       res(false);
+    } else {
+      this.controlsEl.innerHTML = '';
     }
   }
 
   refreshLanguage() {
     this.closeBtnEl?.setAttribute('aria-label', this._t('terminal.close'));
+    const activeAutoBtn = this.controlsEl?.querySelector('[data-autopass-active]');
+    if (activeAutoBtn) {
+      const mode = activeAutoBtn.dataset.autopassActive;
+      activeAutoBtn.textContent =
+        mode === 'locked'
+          ? this._t('terminal.betAutoPassActiveZero')
+          : mode === 'manual'
+            ? this._t('terminal.betAutoPassActiveCancel')
+            : this._t('terminal.betAutoPassCancelled');
+    }
     if (this._pendingResolver) return;
     if (this._lastView.kind === 'welcome') {
       this.renderWelcome();
@@ -181,6 +225,8 @@ export class TerminalPanel {
         this._t('terminal.betIntro2'),
         this._t('terminal.betIntro3'),
         this._t('terminal.betIntro4'),
+        this._t('terminal.betIntro5'),
+        this._t('terminal.betIntro6'),
       ];
       if (payload.milestone < 5) {
         lines.push({ text: this._t('terminal.betIntroMilestone'), cls: 'term-gold' });
@@ -202,10 +248,21 @@ export class TerminalPanel {
 
   requestBet({ isInitial, targetC, roundNum, roundLogs }) {
     this.cancelPending();
-    this.setOpen(true);
     this._lastView = { kind: 'betting', payload: null };
 
-    const score = isInitial ? this.betting.getScore() : this.betting.getRawScore();
+    const ownedScore = isInitial ? this.betting.getScore() : this.betting.getRawScore();
+    const remainingCap = isInitial ? ownedScore : this.betting.getRemainingGameCap();
+    const maxBet = isInitial ? ownedScore : this.betting.getMaxBettable();
+    const lockedZero = !isInitial && maxBet <= 0;
+    if (lockedZero) {
+      this.betting.setAutoPass(true);
+    }
+    const shouldAutoPass = !isInitial && (lockedZero || this.betting.autoPass);
+
+    if (!shouldAutoPass) {
+      this.setOpen(true);
+    }
+
     const lines = [];
     if (roundLogs.length > 0) {
       for (const l of roundLogs) {
@@ -213,16 +270,38 @@ export class TerminalPanel {
       }
       lines.push('');
     }
-    lines.push({ text: this._t('terminal.betOwned', { score: score.toLocaleString() }), cls: 'term-accent' });
+    lines.push({ text: this._t('terminal.betOwned', { score: ownedScore.toLocaleString() }), cls: 'term-accent' });
+    if (!isInitial) {
+      lines.push({
+        text: this._t('terminal.betCapStatus', {
+          max: maxBet.toLocaleString(),
+          spent: this.betting.gameBetSpent.toLocaleString(),
+          cap: this.betting.gameBetCap.toLocaleString(),
+        }),
+        cls: maxBet <= 0 ? 'term-dim' : 'term-gold',
+      });
+    }
     lines.push(this._t('terminal.betGameInfo', { target: targetC, round: roundNum }));
+    if (isInitial) {
+      lines.push({ text: this._t('terminal.betFirstRuleHint'), cls: 'term-gold' });
+    }
 
-    if (score <= 0) {
-      lines.push({ text: this._t('terminal.betZeroAutoPass'), cls: 'term-dim' });
-      this._setLines(lines);
+    if (shouldAutoPass) {
+      const reasonKey =
+        ownedScore <= 0
+          ? 'terminal.betZeroAutoPass'
+          : remainingCap <= 0
+            ? 'terminal.betCapZeroAutoPass'
+            : 'terminal.betManualAutoPass';
+      lines.push({ text: this._t(reasonKey), cls: 'term-dim' });
       this.betting.placeBet('P', 0);
-      this.controlsEl.innerHTML = '';
+      lines.push({ text: this._t('terminal.betRoundPass', { round: roundNum }), cls: 'term-dim' });
+      lines.push({ text: this._t('terminal.betInProgress'), cls: 'term-green' });
+      this._setLines(lines);
+
       return new Promise((resolve) => {
         this._pendingResolver = resolve;
+        this._isAutoPassing = true;
         const finishAutoPass = () => {
           if (this._pendingTimer) {
             clearTimeout(this._pendingTimer);
@@ -230,16 +309,16 @@ export class TerminalPanel {
           }
           if (this._pendingResolver === resolve) {
             this._pendingResolver = null;
-            this.controlsEl.innerHTML = '';
+            this._isAutoPassing = false;
             resolve(true);
           }
         };
-        this._pendingTimer = setTimeout(finishAutoPass, 650);
-        const btn = document.createElement('button');
-        btn.className = 'bet-btn bet-pass';
-        btn.textContent = this._t('terminal.betNextRoundBtn');
-        btn.onclick = finishAutoPass;
-        this.controlsEl.appendChild(btn);
+        this._renderAutoPassControl({
+          locked: lockedZero,
+          onInstantSkip: finishAutoPass,
+        });
+        const delayMs = this._isMaxSpeed() ? 0 : 280;
+        this._pendingTimer = setTimeout(finishAutoPass, delayMs);
       });
     }
 
@@ -247,25 +326,31 @@ export class TerminalPanel {
 
     return new Promise((resolve) => {
       this._pendingResolver = resolve;
+      this._isAutoPassing = false;
       let selectedPick = 'R';
+      const defaultBet = Math.min(maxBet, Math.max(1, Math.floor(maxBet / 2)));
+      const maxChipLabel = maxBet === ownedScore ? 'ALL-IN' : this._t('terminal.betChipMax');
 
       this.controlsEl.innerHTML = `
         <div class="bet-box">
           <div class="bet-pick-row">
             <button type="button" class="bet-btn bet-red active" data-pick="R">${this._t('terminal.betRedBtn')}</button>
             <button type="button" class="bet-btn bet-blue" data-pick="B">${this._t('terminal.betBlueBtn')}</button>
-            <button type="button" class="bet-btn bet-pass" data-pick="P">${this._t('terminal.betPassBtn')}</button>
+            <button type="button" class="bet-btn bet-pass" data-pick="P"${isInitial ? ' disabled aria-disabled="true"' : ''}>${this._t('terminal.betPassBtn')}</button>
           </div>
           <div class="bet-amount-row">
-            <input type="number" class="bet-input" min="1" max="${score}" value="${Math.min(score, Math.max(1, Math.floor(score / 2)))}" inputmode="numeric" placeholder="${this._t('terminal.betInputPlaceholder')}" />
+            <input type="number" class="bet-input" min="1" max="${maxBet}" value="${defaultBet}" inputmode="numeric" placeholder="${this._t('terminal.betInputPlaceholder')}" />
             <button type="button" class="bet-submit">${this._t('terminal.betSubmitDefault')}</button>
           </div>
           <div class="bet-quick-row">
             <button type="button" class="bet-chip" data-pct="0.1">10%</button>
             <button type="button" class="bet-chip" data-pct="0.25">25%</button>
             <button type="button" class="bet-chip" data-pct="0.5">50%</button>
-            <button type="button" class="bet-chip" data-pct="1">ALL-IN</button>
+            <button type="button" class="bet-chip" data-pct="1">${maxChipLabel}</button>
           </div>
+          ${isInitial
+            ? '<div class="bet-cap-hint" aria-live="polite"></div>'
+            : `<button type="button" class="bet-btn bet-autopass" data-autopass="1">${this._t('terminal.betAutoPassBtn')}</button>`}
           <div class="bet-error" aria-live="polite"></div>
         </div>
       `;
@@ -274,9 +359,36 @@ export class TerminalPanel {
       const amtInput = this.controlsEl.querySelector('.bet-input');
       const quickRow = this.controlsEl.querySelector('.bet-quick-row');
       const submitBtn = this.controlsEl.querySelector('.bet-submit');
+      const capHintEl = this.controlsEl.querySelector('.bet-cap-hint');
+      const autoPassBtn = this.controlsEl.querySelector('[data-autopass="1"]');
       const errEl = this.controlsEl.querySelector('.bet-error');
 
+      const updateFirstCapPreview = () => {
+        if (!capHintEl) return;
+        const n = Math.floor(Number(amtInput.value));
+        if (!Number.isFinite(n) || n <= 0 || n > maxBet) {
+          capHintEl.textContent = '';
+          return;
+        }
+        const totalCap = Math.min(Number.MAX_SAFE_INTEGER, n * 10);
+        const remainAfterFirst = Math.max(0, Math.min(ownedScore - n, totalCap - n));
+        if (ownedScore - n <= 0) {
+          capHintEl.textContent = this._t('terminal.betFirstCapAllInPreview', {
+            cap: totalCap.toLocaleString(),
+          });
+        } else {
+          capHintEl.textContent = this._t('terminal.betFirstCapPreview', {
+            cap: totalCap.toLocaleString(),
+            remain: remainAfterFirst.toLocaleString(),
+          });
+        }
+      };
+
       const updatePickUI = (pick) => {
+        if (isInitial && pick === 'P') {
+          errEl.textContent = this._t('terminal.betErrFirstRequired');
+          return;
+        }
         selectedPick = pick;
         pickBtns.forEach((b) => b.classList.toggle('active', b.dataset.pick === pick));
         const isPass = pick === 'P';
@@ -288,12 +400,22 @@ export class TerminalPanel {
         errEl.textContent = '';
       };
 
-      const finish = (pick, amount) => {
+      const finish = (pick, amount, { activateAutoPass = false } = {}) => {
+        if (this._pendingResolver !== resolve) return;
+        if (isInitial && (pick === 'P' || activateAutoPass)) {
+          errEl.textContent = this._t('terminal.betErrFirstRequired');
+          return;
+        }
+        if (activateAutoPass) {
+          this.betting.setAutoPass(true);
+        }
         const res = this.betting.placeBet(pick, amount);
         if (!res.ok) {
+          if (activateAutoPass) this.betting.setAutoPass(false);
           errEl.textContent = res.error;
           return;
         }
+
         const nextLines = [...lines];
         if (res.pick !== 'P') {
           nextLines.push({
@@ -305,24 +427,34 @@ export class TerminalPanel {
             }),
             cls: res.pick === 'R' ? 'term-red' : 'term-blue',
           });
+          if (res.autoPass) {
+            nextLines.push({ text: this._t('terminal.betBecameZeroAutoPass'), cls: 'term-gold' });
+          }
         } else {
           nextLines.push({
             text: this._t('terminal.betRoundPass', { round: roundNum }),
             cls: 'term-dim',
           });
+          if (activateAutoPass) {
+            nextLines.push({ text: this._t('terminal.betManualAutoPass'), cls: 'term-dim' });
+          }
         }
         nextLines.push({ text: this._t('terminal.betInProgress'), cls: 'term-green' });
         this._setLines(nextLines);
-        this.controlsEl.innerHTML = '';
 
-        if (this._pendingResolver === resolve) {
-          this._pendingResolver = null;
-          resolve(true);
+        if (this.betting.autoPass) {
+          this._renderAutoPassControl({ locked: this.betting.isAutoPassLocked() });
+        } else {
+          this.controlsEl.innerHTML = '';
         }
+
+        this._pendingResolver = null;
+        resolve(true);
       };
 
       pickBtns.forEach((b) => {
         b.addEventListener('click', () => {
+          if (b.disabled) return;
           updatePickUI(b.dataset.pick);
           if (b.dataset.pick === 'P') {
             finish('P', 0);
@@ -336,10 +468,20 @@ export class TerminalPanel {
         chip.addEventListener('click', () => {
           if (selectedPick === 'P') updatePickUI('R');
           const pct = Number(chip.dataset.pct);
-          const v = pct >= 1 ? score : Math.max(1, Math.floor(score * pct));
+          const v = pct >= 1 ? maxBet : Math.max(1, Math.floor(maxBet * pct));
           amtInput.value = String(v);
           errEl.textContent = '';
+          updateFirstCapPreview();
         });
+      });
+
+      amtInput.addEventListener('input', () => {
+        errEl.textContent = '';
+        updateFirstCapPreview();
+      });
+
+      autoPassBtn?.addEventListener('click', () => {
+        finish('P', 0, { activateAutoPass: true });
       });
 
       submitBtn.addEventListener('click', () => {
@@ -354,6 +496,7 @@ export class TerminalPanel {
       });
 
       updatePickUI('R');
+      updateFirstCapPreview();
     });
   }
 
@@ -389,7 +532,7 @@ export class TerminalPanel {
       text: this._t('terminal.betResultScore', {
         before: settlement.beforeScore.toLocaleString(),
         gain: settlement.totalGain.toLocaleString(),
-        after: settlement.afterScore.toLocaleString(),
+        after: (settlement.rawAfterScore ?? settlement.afterScore).toLocaleString(),
       }),
       cls: 'term-accent',
     });

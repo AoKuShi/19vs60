@@ -4,7 +4,7 @@ export function createDefaultSave() {
   return {
     schemaVersion: 1,
     progressStage: 0,     // DAT1: 0~3 (Lv1~4), 4 (TWINS unlocked), 5 (Betting unlocked)
-    bettingScore: 100,    // DAT4: >= 100
+    bettingScore: 100,    // DAT4: >= 100 between games, 0.. allowed mid-match
     aiSpeedBonus: 0,      // DAT6: 0, 20, 30, 35, 40
     bettingMilestone: 0,  // DAT7: 0~5
     twinsKey: 0,          // DAT8: 6-digit key (digits 1~6)
@@ -51,7 +51,9 @@ export function sanitizeSaveData(raw) {
   return {
     schemaVersion: 1,
     progressStage,
-    bettingScore: clampInt(raw.bettingScore, 100, 999999999999, def.bettingScore),
+    // Allow 0..999999999999 so mid-game bets or settings saves never silently reset bettingScore to 100.
+    // Minimum 100 floor is enforced strictly at game boundaries (load/import/new-game/match-end).
+    bettingScore: clampInt(raw.bettingScore, 0, 999999999999, def.bettingScore),
     aiSpeedBonus: clampInt(raw.aiSpeedBonus, 0, 40, def.aiSpeedBonus),
     bettingMilestone: clampInt(raw.bettingMilestone, 0, 5, def.bettingMilestone),
     twinsKey,
@@ -78,7 +80,12 @@ export class SaveManager {
       const text = localStorage.getItem(STORAGE_KEY);
       if (!text) return createDefaultSave();
       const parsed = JSON.parse(text);
-      return sanitizeSaveData(parsed);
+      const clean = sanitizeSaveData(parsed);
+      // Fresh app boot starts outside any active betting match: enforce game-level 100 floor
+      if (clean.bettingScore < 100) {
+        clean.bettingScore = 100;
+      }
+      return clean;
     } catch {
       return createDefaultSave();
     }
@@ -131,6 +138,10 @@ export class SaveManager {
       throw new Error(messages.invalidSchema || '19vs60 세이브 데이터 형식이 아닙니다.');
     }
     this.data = sanitizeSaveData(parsed);
+    // Import always returns to title screen (game boundary): enforce game-level 100 floor
+    if (this.data.bettingScore < 100) {
+      this.data.bettingScore = 100;
+    }
     this.save();
     return this.data;
   }
